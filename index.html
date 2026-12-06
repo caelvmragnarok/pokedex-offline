@@ -24,7 +24,7 @@ input,select{flex:1;min-width:0}
 button{background:#fff;color:var(--ac);font-weight:600;cursor:pointer}
 button:disabled{opacity:.5}
 nav{display:flex;gap:6px}
-nav button{flex:1;background:rgba(255,255,255,.2);color:#fff;padding:7px}
+nav button{flex:1;background:rgba(255,255,255,.2);color:#fff;padding:7px 2px;font-size:15px;min-width:0}
 nav button.on{background:#fff;color:var(--ac)}
 .view{display:none}.view.on{display:block}
 .box{background:var(--card);margin:12px;padding:12px;border-radius:14px;border:1px solid var(--bd)}
@@ -41,7 +41,7 @@ img:not([src]){opacity:0}
 <body>
 <header>
   <h1>Pokédex offline</h1>
-  <nav><button data-v="dex" class="on">Pokédex</button><button data-v="tipos">Tipos</button><button data-v="combate">Combate</button></nav>
+  <nav><button data-v="dex" class="on">Pokédex</button><button data-v="tipos">Tipos</button><button data-v="combate">Combate</button><button data-v="juegos">Juegos</button></nav>
   <div id="dexctl">
     <div class="row" style="margin-top:8px"><input id="q" type="search" placeholder="Nombre o número…" autocomplete="off"></div>
     <div class="row" style="margin-top:8px">
@@ -123,6 +123,25 @@ img:not([src]){opacity:0}
 </section>
 
 <style>
+.game{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--bd);border-radius:12px;margin-top:8px;cursor:pointer;background:var(--bg)}
+.game.off{opacity:.5;cursor:default}
+.gi{font-size:34px;width:48px;text-align:center}
+#gc{display:block;width:calc(100% - 24px);height:280px;margin:0 12px;border-radius:14px;border:1px solid var(--bd);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+</style>
+<section id="v-juegos" class="view">
+  <div id="gmenu" class="box">
+    <h3 style="margin-top:0">Elige un minijuego</h3>
+    <div class="game" id="g-run"><div class="gi">🏃</div><div><b>Carrera saltarina</b><br><span class="mu">Tu Pokémon corre sin parar. Toca la pantalla para saltar los obstáculos.</span></div></div>
+    <div class="game off"><div class="gi">❔</div><div><b>Próximamente</b><br><span class="mu">Más minijuegos en camino.</span></div></div>
+  </div>
+  <div id="grun" hidden>
+    <div class="row" style="margin:12px"><button class="btn2" id="gback">← Minijuegos</button><button class="btn2" id="gpick">Cambiar Pokémon</button></div>
+    <canvas id="gc"></canvas>
+    <p class="mu" style="margin:10px 14px">Toca para saltar; mantén pulsado para saltar más alto. Salta las rocas y los pájaros que vuelan bajo; a los que vuelan alto, pásales por debajo sin saltar. Cada 100 puntos va más rápido.</p>
+  </div>
+</section>
+
+<style>
 #m{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;z-index:10}
 #m.on{display:flex}
 #d{background:var(--card);width:100%;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 20px)}
@@ -140,6 +159,7 @@ img:not([src]){opacity:0}
 <div id="m"><div id="d"></div></div>
 
 <script src="battle.js"></script>
+<script src="runner.js"></script>
 <script>
 const API="https://pokeapi.co/api/v2",SPR="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/";
 const TOTAL=1025;
@@ -222,6 +242,7 @@ function view(v){
   document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));
   $("#dexctl").style.display=v==="dex"?"":"none";
   if(v==="combate")drawBattle();
+  if(v!=="juegos")showGameMenu();
   scrollTo(0,0);
 }
 
@@ -245,8 +266,10 @@ async function show(id){
    <div class="s"><span><b>Total</b></span><em style="background:none"></em><span><b>${tot}</b></span></div>
    <h3>Al defender recibe</h3>${defChips(m.types,m.ab)}
    <h3>Sus ataques son súper eficaces contra</h3>${offChips(m.types)}
-   <div class="row" style="margin-top:14px"><button class="btn" data-pick="0">Combate: lado A</button><button class="btn" data-pick="1">Combate: lado B</button></div>`);
+   <div class="row" style="margin-top:14px"><button class="btn" data-pick="0">Combate: lado A</button><button class="btn" data-pick="1">Combate: lado B</button></div>
+   <div class="row" style="margin-top:8px"><button class="btn2" id="playme">🏃 Jugar a la carrera con él</button></div>`);
   document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{SEL[+b.dataset.pick]=id;saveSel();closeModal();view("combate")});
+  $("#playme").onclick=()=>{setRunner(id);closeModal();view("juegos");startRun()};
 }
 
 // Tipos
@@ -290,17 +313,39 @@ function drawBattle(){
     <p style="margin:0 0 6px"><b>${b.es}</b> usará ${effTxt(mb)}</p>
     <p class="mu" style="margin:0">Ataca primero: <b>${first}</b> (Velocidad ${A.spe} contra ${B.spe})</p>`;
 }
-function openPicker(i){
-  if(busy)return;
+function pickPokemon(title,cb){
   if(!DEX.length){modal(`<p>Primero descarga los Pokémon en la pestaña Pokédex.</p>`);return}
-  modal(`<h3 style="margin-top:4px">Elige Pokémon · lado ${i?"B":"A"}</h3>
+  modal(`<h3 style="margin-top:4px">${title}</h3>
     <input id="pq" type="search" placeholder="Nombre o número…" autocomplete="off" style="width:100%;margin-bottom:6px"><div id="pl"></div>`);
   const draw=()=>{const q=$("#pq").value.trim().toLowerCase();
     $("#pl").innerHTML=DEX.filter(m=>match(m,q)).slice(0,60).map(m=>`<div class="it" data-id="${m.id}"><img data-i="${m.id}" alt=""><span>#${pad(m.id)} <b>${m.es}</b></span>${m.types.map(tag).join("")}</div>`).join("")||`<p class="mu">Sin resultados.</p>`;
     loadImgs("#pl img")};
   $("#pq").oninput=draw;
-  $("#pl").onclick=e=>{const it=e.target.closest(".it");if(it){SEL[i]=+it.dataset.id;saveSel();closeModal();$("#res").hidden=true;drawBattle()}};
+  $("#pl").onclick=e=>{const it=e.target.closest(".it");if(it){closeModal();cb(+it.dataset.id)}};
   draw();
+}
+function openPicker(i){
+  if(busy)return;
+  pickPokemon(`Elige Pokémon · lado ${i?"B":"A"}`,id=>{SEL[i]=id;saveSel();$("#res").hidden=true;drawBattle()});
+}
+
+// Minijuegos
+let RUN=null,RUNID=null;
+try{RUNID=+localStorage.getItem("pkRun")||null}catch(e){}
+function setRunner(id){RUNID=id;try{localStorage.setItem("pkRun",String(id))}catch(e){}}
+const loadImage=u=>new Promise(r=>{if(!u)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=u});
+function stopRun(){if(RUN){RUN.stop();RUN=null}}
+function showGameMenu(){stopRun();$("#gmenu").hidden=false;$("#grun").hidden=true}
+async function startRun(){
+  stopRun();
+  if(!RUNID||!BYID[RUNID]){
+    if(!RUNID&&SEL[0]&&BYID[SEL[0]])setRunner(SEL[0]);
+    else return pickPokemon("Elige tu corredor",id=>{setRunner(id);startRun()});
+  }
+  $("#gmenu").hidden=true;$("#grun").hidden=false;
+  const m=BYID[RUNID],img=await loadImage(await imgURL(RUNID));
+  stopRun();
+  RUN=PokeRunner.create($("#gc"),{img,name:m.es,color:COL[m.types[0]]});
 }
 async function fight(){
   if(busy)return;busy=true;
@@ -352,6 +397,9 @@ $("#go").addEventListener("click",sync);
 $("#s0").onclick=()=>openPicker(0);$("#s1").onclick=()=>openPicker(1);
 $("#swap").onclick=()=>{if(busy)return;SEL=[SEL[1],SEL[0]];saveSel();$("#res").hidden=true;drawBattle()};
 $("#fight").onclick=fight;$("#sim").onclick=sim;
+$("#g-run").onclick=startRun;
+$("#gback").onclick=showGameMenu;
+$("#gpick").onclick=()=>{stopRun();pickPokemon("Elige tu corredor",id=>{setRunner(id);startRun()})};
 drawChart();drawProf();drawBattle();
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 load().catch(e=>{$("#st").textContent="Este navegador no permite guardar datos: "+e.message});
