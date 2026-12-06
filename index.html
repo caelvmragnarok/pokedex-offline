@@ -126,18 +126,40 @@ img:not([src]){opacity:0}
 .game{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--bd);border-radius:12px;margin-top:8px;cursor:pointer;background:var(--bg)}
 .game.off{opacity:.5;cursor:default}
 .gi{font-size:34px;width:48px;text-align:center}
+#gmem select{background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+#mgrid{display:grid;gap:8px;margin:0 12px 16px}
+.mc{aspect-ratio:3/4;padding:0;background:none;perspective:700px;border-radius:12px;touch-action:manipulation}
+.mc .in{position:relative;width:100%;height:100%;transition:transform .35s;transform-style:preserve-3d}
+.mc.up .in{transform:rotateY(180deg)}
+.fr{position:absolute;inset:0;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:hidden}
+.back{background:repeating-linear-gradient(45deg,var(--ac) 0 10px,#a93226 10px 20px);color:#fff;font-size:30px;font-weight:800;border:3px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.face{transform:rotateY(180deg);background:var(--card);border:2px solid var(--bd);color:var(--tx)}
+.face img{width:86%;aspect-ratio:1;object-fit:contain}
+.face span{font-size:11px;font-weight:600;padding:0 3px;text-align:center;line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.mc.ok .face{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok) inset}
 #gc{display:block;width:calc(100% - 24px);height:280px;margin:0 12px;border-radius:14px;border:1px solid var(--bd);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 </style>
 <section id="v-juegos" class="view">
   <div id="gmenu" class="box">
     <h3 style="margin-top:0">Elige un minijuego</h3>
     <div class="game" id="g-run"><div class="gi">🏃</div><div><b>Carrera saltarina</b><br><span class="mu">Tu Pokémon corre sin parar. Toca la pantalla para saltar los obstáculos.</span></div></div>
+    <div class="game" id="g-mem"><div class="gi">🃏</div><div><b>Parejas</b><br><span class="mu">Da la vuelta a las cartas y encuentra los Pokémon iguales.</span></div></div>
     <div class="game off"><div class="gi">❔</div><div><b>Próximamente</b><br><span class="mu">Más minijuegos en camino.</span></div></div>
   </div>
   <div id="grun" hidden>
     <div class="row" style="margin:12px"><button class="btn2" id="gback">← Minijuegos</button><button class="btn2" id="gpick">Cambiar Pokémon</button></div>
     <canvas id="gc"></canvas>
     <p class="mu" style="margin:10px 14px">Toca para saltar; mantén pulsado para saltar más alto. Salta las rocas y los pájaros que vuelan bajo; a los que vuelan alto, pásales por debajo sin saltar. Cada 100 puntos va más rápido.</p>
+  </div>
+  <div id="gmem" hidden>
+    <div class="row" style="margin:12px"><button class="btn2" id="mback">← Minijuegos</button><button class="btn" id="mnew">Nueva partida</button></div>
+    <div class="row" style="margin:0 12px">
+      <select id="mlev" aria-label="Dificultad"><option value="6">Fácil · 6 parejas</option><option value="8">Medio · 8 parejas</option><option value="12">Difícil · 12 parejas</option></select>
+      <select id="mgen" aria-label="Generación"><option value="">Todas las gens</option></select>
+    </div>
+    <p id="mstat" class="mu" style="margin:10px 14px"></p>
+    <div class="box" id="mwin" hidden></div>
+    <div id="mgrid"></div>
   </div>
 </section>
 
@@ -160,6 +182,7 @@ img:not([src]){opacity:0}
 
 <script src="battle.js"></script>
 <script src="runner.js"></script>
+<script src="memory.js"></script>
 <script>
 const API="https://pokeapi.co/api/v2",SPR="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/";
 const TOTAL=1025;
@@ -335,7 +358,42 @@ try{RUNID=+localStorage.getItem("pkRun")||null}catch(e){}
 function setRunner(id){RUNID=id;try{localStorage.setItem("pkRun",String(id))}catch(e){}}
 const loadImage=u=>new Promise(r=>{if(!u)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=u});
 function stopRun(){if(RUN){RUN.stop();RUN=null}}
-function showGameMenu(){stopRun();$("#gmenu").hidden=false;$("#grun").hidden=true}
+function showGameMenu(){stopRun();stopMem();$("#gmenu").hidden=false;$("#grun").hidden=true;$("#gmem").hidden=true}
+
+// Parejas
+let MEM=null;
+const imgKeys=()=>tx("img","readonly",t=>t.objectStore("img").getAllKeys());
+const memPrefs=()=>{try{return JSON.parse(localStorage.getItem("pkMemPrefs"))||{}}catch(e){return {}}};
+const memBest=k=>{try{return JSON.parse(localStorage.getItem("pkMemBest"))||{}}catch(e){return {}}};
+function stopMem(){if(MEM){MEM.stop();MEM=null}}
+async function startMem(){
+  stopRun();stopMem();
+  if(!DEX.length){modal(`<p>Primero descarga los Pokémon en la pestaña Pokédex.</p>`);return}
+  $("#gmenu").hidden=true;$("#grun").hidden=true;$("#gmem").hidden=false;$("#mwin").hidden=true;
+  const pairs=+$("#mlev").value,gen=$("#mgen").value;
+  try{localStorage.setItem("pkMemPrefs",JSON.stringify({pairs,gen}))}catch(e){}
+  const withImg=new Set(await imgKeys().catch(()=>[]));
+  let cand=DEX.filter(m=>!gen||m.gen==gen);
+  const pics=cand.filter(m=>withImg.has(m.id));
+  if(pics.length>=pairs)cand=pics;
+  if(cand.length<pairs){$("#mstat").textContent="No hay suficientes Pokémon descargados para este nivel.";$("#mgrid").innerHTML="";return}
+  const chosen=PokeMemory.shuffle([...cand]).slice(0,pairs);
+  const pool=await Promise.all(chosen.map(async m=>({id:m.id,name:m.es,url:await imgURL(m.id)})));
+  const key=pairs+"-"+(gen||"all"),best=memBest()[key];
+  MEM=PokeMemory.create($("#mgrid"),{pool,cols:4,
+    onState:s=>{$("#mstat").textContent=`Parejas ${s.found}/${s.pairs} · Movimientos ${s.moves} · ${s.secs} s`+(best?` · Récord: ${best.moves} mov.`:"")},
+    onWin:r=>{
+      const all=memBest(),old=all[key],rec=!old||r.moves<old.moves||(r.moves===old.moves&&r.secs<old.secs);
+      if(rec){all[key]=r;try{localStorage.setItem("pkMemBest",JSON.stringify(all))}catch(e){}}
+      $("#mwin").hidden=false;
+      $("#mwin").innerHTML=`<p style="font-size:20px;margin:0 0 4px">🎉 <b>¡Todas las parejas!</b></p>
+        <p style="margin:0 0 10px">${r.moves} movimientos en ${r.secs} s${rec?" · <b>¡Nuevo récord!</b>":` · Récord: ${old.moves} mov.`}</p>
+        <button class="btn" id="magain" style="width:100%">Jugar otra vez</button>`;
+      $("#magain").onclick=startMem;
+      $("#mwin").scrollIntoView({behavior:"smooth",block:"center"});
+    }});
+  scrollTo(0,0);
+}
 async function startRun(){
   stopRun();
   if(!RUNID||!BYID[RUNID]){
@@ -399,6 +457,10 @@ $("#swap").onclick=()=>{if(busy)return;SEL=[SEL[1],SEL[0]];saveSel();$("#res").h
 $("#fight").onclick=fight;$("#sim").onclick=sim;
 $("#g-run").onclick=startRun;
 $("#gback").onclick=showGameMenu;
+$("#g-mem").onclick=startMem;$("#mback").onclick=showGameMenu;$("#mnew").onclick=startMem;
+$("#mgen").innerHTML+=[1,2,3,4,5,6,7,8,9].map(g=>`<option value="${g}">Generación ${g}</option>`).join("");
+{const p=memPrefs();if(p.pairs)$("#mlev").value=String(p.pairs);if(p.gen)$("#mgen").value=p.gen}
+$("#mlev").onchange=$("#mgen").onchange=startMem;
 $("#gpick").onclick=()=>{stopRun();pickPokemon("Elige tu corredor",id=>{setRunner(id);startRun()})};
 drawChart();drawProf();drawBattle();
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
