@@ -183,5 +183,5 @@
       _state: () => st,
     };
   }
-  g.PokeRunner = { create };
+  g.PokeRunner = { create, trim };
 })(window);

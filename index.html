@@ -137,6 +137,12 @@ img:not([src]){opacity:0}
 .face img{width:86%;aspect-ratio:1;object-fit:contain}
 .face span{font-size:11px;font-weight:600;padding:0 3px;text-align:center;line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .mc.ok .face{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok) inset}
+#gmaze select{background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+#zc{display:block;width:calc(100% - 24px);margin:0 12px;border-radius:12px;border:1px solid var(--bd);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.pad{display:flex;gap:8px;margin:10px 12px 0}
+.pad button{flex:1;height:54px;font-size:22px;background:var(--card);color:var(--tx);border:1px solid var(--bd);touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.pad button:active{background:var(--bd)}
+.pad .hint{flex:.8;background:#fff6d6;border-color:#e6a100}
 #gc{display:block;width:calc(100% - 24px);height:280px;margin:0 12px;border-radius:14px;border:1px solid var(--bd);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 </style>
 <section id="v-juegos" class="view">
@@ -144,6 +150,7 @@ img:not([src]){opacity:0}
     <h3 style="margin-top:0">Elige un minijuego</h3>
     <div class="game" id="g-run"><div class="gi">🏃</div><div><b>Carrera saltarina</b><br><span class="mu">Tu Pokémon corre sin parar. Toca la pantalla para saltar los obstáculos.</span></div></div>
     <div class="game" id="g-mem"><div class="gi">🃏</div><div><b>Parejas</b><br><span class="mu">Da la vuelta a las cartas y encuentra los Pokémon iguales.</span></div></div>
+    <div class="game" id="g-maze"><div class="gi">🧭</div><div><b>Laberinto</b><br><span class="mu">Lleva a tu Pokémon hasta la meta 🏁. Cada partida es un laberinto nuevo.</span></div></div>
     <div class="game off"><div class="gi">❔</div><div><b>Próximamente</b><br><span class="mu">Más minijuegos en camino.</span></div></div>
   </div>
   <div id="grun" hidden>
@@ -160,6 +167,20 @@ img:not([src]){opacity:0}
     <p id="mstat" class="mu" style="margin:10px 14px"></p>
     <div class="box" id="mwin" hidden></div>
     <div id="mgrid"></div>
+  </div>
+  <div id="gmaze" hidden>
+    <div class="row" style="margin:12px"><button class="btn2" id="zback">← Minijuegos</button><button class="btn2" id="zpick">Cambiar Pokémon</button></div>
+    <div class="row" style="margin:0 12px">
+      <select id="zsize" aria-label="Tamaño"><option value="6x8">Pequeño</option><option value="9x12">Mediano</option><option value="12x16">Grande</option><option value="16x21">Gigante</option></select>
+      <button class="btn" id="znew">Nuevo laberinto</button>
+    </div>
+    <p id="zstat" class="mu" style="margin:8px 14px"></p>
+    <div class="box" id="zwin" hidden></div>
+    <canvas id="zc"></canvas>
+    <div class="pad">
+      <button data-d="left" aria-label="Izquierda">◀</button><button data-d="up" aria-label="Arriba">▲</button><button data-d="down" aria-label="Abajo">▼</button><button data-d="right" aria-label="Derecha">▶</button><button id="zhint" class="hint" aria-label="Pista">💡</button>
+    </div>
+    <p class="mu" style="margin:6px 14px 16px">Desliza el dedo para recorrer un pasillo entero, toca hacia donde quieres ir para dar un paso, o usa las flechas (mantén pulsado para seguir). 💡 enseña el camino un momento.</p>
   </div>
 </section>
 
@@ -183,6 +204,7 @@ img:not([src]){opacity:0}
 <script src="battle.js"></script>
 <script src="runner.js"></script>
 <script src="memory.js"></script>
+<script src="maze.js"></script>
 <script>
 const API="https://pokeapi.co/api/v2",SPR="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/";
 const TOTAL=1025;
@@ -290,9 +312,9 @@ async function show(id){
    <h3>Al defender recibe</h3>${defChips(m.types,m.ab)}
    <h3>Sus ataques son súper eficaces contra</h3>${offChips(m.types)}
    <div class="row" style="margin-top:14px"><button class="btn" data-pick="0">Combate: lado A</button><button class="btn" data-pick="1">Combate: lado B</button></div>
-   <div class="row" style="margin-top:8px"><button class="btn2" id="playme">🏃 Jugar a la carrera con él</button></div>`);
+   <div class="row" style="margin-top:8px"><button class="btn2" id="playme">🎮 Jugar a los minijuegos con él</button></div>`);
   document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{SEL[+b.dataset.pick]=id;saveSel();closeModal();view("combate")});
-  $("#playme").onclick=()=>{setRunner(id);closeModal();view("juegos");startRun()};
+  $("#playme").onclick=()=>{setRunner(id);closeModal();view("juegos")};
 }
 
 // Tipos
@@ -358,7 +380,42 @@ try{RUNID=+localStorage.getItem("pkRun")||null}catch(e){}
 function setRunner(id){RUNID=id;try{localStorage.setItem("pkRun",String(id))}catch(e){}}
 const loadImage=u=>new Promise(r=>{if(!u)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=u});
 function stopRun(){if(RUN){RUN.stop();RUN=null}}
-function showGameMenu(){stopRun();stopMem();$("#gmenu").hidden=false;$("#grun").hidden=true;$("#gmem").hidden=true}
+function panel(id){["gmenu","grun","gmem","gmaze"].forEach(x=>$("#"+x).hidden=x!==id)}
+function stopGames(){stopRun();stopMem();stopMaze()}
+function showGameMenu(){stopGames();panel("gmenu")}
+// Pokémon con el que se juega (compartido por carrera y laberinto)
+function withGamePokemon(fn){
+  if(RUNID&&BYID[RUNID])return fn();
+  if(SEL[0]&&BYID[SEL[0]]){setRunner(SEL[0]);return fn()}
+  pickPokemon("Elige tu Pokémon",id=>{setRunner(id);fn()});
+}
+
+// Laberinto
+let MAZE=null,padTimer=0;
+function stopMaze(){if(MAZE){MAZE.stop();MAZE=null}clearInterval(padTimer)}
+const mazeBest=()=>{try{return JSON.parse(localStorage.getItem("pkMazeBest"))||{}}catch(e){return {}}};
+function startMaze(){
+  stopGames();
+  if(!DEX.length){modal(`<p>Primero descarga los Pokémon en la pestaña Pokédex.</p>`);return}
+  withGamePokemon(async()=>{
+    panel("gmaze");$("#zwin").hidden=true;
+    const size=$("#zsize").value,[cols,rows]=size.split("x").map(Number);
+    try{localStorage.setItem("pkMazeSize",size)}catch(e){}
+    const m=BYID[RUNID],img=await loadImage(await imgURL(RUNID)),best=mazeBest()[size];
+    stopMaze();
+    MAZE=PokeMaze.create($("#zc"),{img,name:m.es,color:COL[m.types[0]],cols,rows,
+      onState:s=>{$("#zstat").textContent=`${m.es} · Pasos ${s.moves} · ${s.secs} s`+(s.hints?` · Pistas ${s.hints}`:"")+(best?` · Récord ${best.secs} s`:"")},
+      onWin:r=>{
+        const all=mazeBest(),old=all[size],rec=!r.hints&&(!old||r.secs<old.secs);
+        if(rec){all[size]=r;try{localStorage.setItem("pkMazeBest",JSON.stringify(all))}catch(e){}}
+        $("#zwin").hidden=false;
+        $("#zwin").innerHTML=`<p style="font-size:20px;margin:0 0 4px">🏁 <b>¡${m.es} llegó a la meta!</b></p>
+          <p style="margin:0 0 10px">${r.secs} s y ${r.moves} pasos${r.hints?` con ${r.hints} pista${r.hints>1?"s":""} (sin récord)`:""}${rec?" · <b>¡Nuevo récord!</b>":old?` · Récord: ${old.secs} s`:""}</p>
+          <button class="btn" id="zagain" style="width:100%">Otro laberinto</button>`;
+        $("#zagain").onclick=startMaze;
+      }});
+  });
+}
 
 // Parejas
 let MEM=null;
@@ -367,9 +424,9 @@ const memPrefs=()=>{try{return JSON.parse(localStorage.getItem("pkMemPrefs"))||{
 const memBest=k=>{try{return JSON.parse(localStorage.getItem("pkMemBest"))||{}}catch(e){return {}}};
 function stopMem(){if(MEM){MEM.stop();MEM=null}}
 async function startMem(){
-  stopRun();stopMem();
+  stopGames();
   if(!DEX.length){modal(`<p>Primero descarga los Pokémon en la pestaña Pokédex.</p>`);return}
-  $("#gmenu").hidden=true;$("#grun").hidden=true;$("#gmem").hidden=false;$("#mwin").hidden=true;
+  panel("gmem");$("#mwin").hidden=true;
   const pairs=+$("#mlev").value,gen=$("#mgen").value;
   try{localStorage.setItem("pkMemPrefs",JSON.stringify({pairs,gen}))}catch(e){}
   const withImg=new Set(await imgKeys().catch(()=>[]));
@@ -396,11 +453,9 @@ async function startMem(){
 }
 async function startRun(){
   stopRun();
-  if(!RUNID||!BYID[RUNID]){
-    if(!RUNID&&SEL[0]&&BYID[SEL[0]])setRunner(SEL[0]);
-    else return pickPokemon("Elige tu corredor",id=>{setRunner(id);startRun()});
-  }
-  $("#gmenu").hidden=true;$("#grun").hidden=false;
+  if(!DEX.length){modal(`<p>Primero descarga los Pokémon en la pestaña Pokédex.</p>`);return}
+  if(!RUNID||!BYID[RUNID])return withGamePokemon(startRun);
+  stopGames();panel("grun");
   const m=BYID[RUNID],img=await loadImage(await imgURL(RUNID));
   stopRun();
   RUN=PokeRunner.create($("#gc"),{img,name:m.es,color:COL[m.types[0]]});
@@ -457,6 +512,16 @@ $("#swap").onclick=()=>{if(busy)return;SEL=[SEL[1],SEL[0]];saveSel();$("#res").h
 $("#fight").onclick=fight;$("#sim").onclick=sim;
 $("#g-run").onclick=startRun;
 $("#gback").onclick=showGameMenu;
+$("#g-maze").onclick=startMaze;$("#zback").onclick=showGameMenu;$("#znew").onclick=startMaze;
+$("#zpick").onclick=()=>{stopMaze();pickPokemon("Elige tu Pokémon",id=>{setRunner(id);startMaze()})};
+try{const z=localStorage.getItem("pkMazeSize");if(z)$("#zsize").value=z}catch(e){}
+$("#zsize").onchange=startMaze;
+$("#zhint").onclick=()=>MAZE&&MAZE.hint();
+document.querySelectorAll(".pad [data-d]").forEach(b=>{
+  const go=()=>MAZE&&MAZE.move(b.dataset.d,false);
+  b.addEventListener("pointerdown",e=>{e.preventDefault();go();clearInterval(padTimer);padTimer=setInterval(go,170)});
+  ["pointerup","pointerleave","pointercancel"].forEach(ev=>b.addEventListener(ev,()=>clearInterval(padTimer)));
+});
 $("#g-mem").onclick=startMem;$("#mback").onclick=showGameMenu;$("#mnew").onclick=startMem;
 $("#mgen").innerHTML+=[1,2,3,4,5,6,7,8,9].map(g=>`<option value="${g}">Generación ${g}</option>`).join("");
 {const p=memPrefs();if(p.pairs)$("#mlev").value=String(p.pairs);if(p.gen)$("#mgen").value=p.gen}
