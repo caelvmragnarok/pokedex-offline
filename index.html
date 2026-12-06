@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#c0392b">
+<meta name="apple-mobile-web-app-title" content="Pokédex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Pokédex offline</title>
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--tx:#1b1b1f;--mu:#6b6b76;--ac:#c0392b;--bd:#e3e3e8}
+@media(prefers-color-scheme:dark){:root{--bg:#121214;--card:#1d1d21;--tx:#f1f1f3;--mu:#9a9aa5;--bd:#2c2c32}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:16px/1.4 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:5;background:var(--ac);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px}
+h1{margin:0 0 8px;font-size:20px}
+.row{display:flex;gap:8px}
+input,select,button{font:inherit;border-radius:10px;border:0;padding:9px 11px}
+input{flex:1;min-width:0}
+select{flex:1;min-width:0}
+button{background:#fff;color:var(--ac);font-weight:600}
+#sync{background:var(--card);margin:12px;padding:12px;border-radius:14px;border:1px solid var(--bd)}
+#sync p{margin:0 0 8px;color:var(--mu);font-size:14px}
+#bar{height:8px;border-radius:4px;background:var(--bd);overflow:hidden;margin:8px 0}
+#bar i{display:block;height:100%;width:0;background:var(--ac);transition:width .2s}
+#sync button{background:var(--ac);color:#fff}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;padding:12px}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:8px;text-align:center;cursor:pointer}
+.c img{width:80px;height:80px;image-rendering:pixelated}
+.c small{color:var(--mu);display:block}
+.c b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.t{display:inline-block;color:#fff;font-size:11px;padding:1px 7px;border-radius:9px;margin:2px 1px;text-transform:capitalize}
+#m{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;z-index:10}
+#m.on{display:flex}
+#d{background:var(--card);width:100%;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 20px)}
+#d img{width:160px;height:160px;display:block;margin:0 auto;image-rendering:pixelated}
+.s{display:flex;align-items:center;gap:8px;font-size:13px;margin:3px 0}
+.s span:first-child{width:64px;color:var(--mu)}
+.s em{flex:1;height:8px;background:var(--bd);border-radius:4px;overflow:hidden}
+.s em i{display:block;height:100%;background:var(--ac)}
+.s span:last-child{width:30px;text-align:right}
+.x{float:right;background:var(--bg);color:var(--tx)}
+#cnt{color:var(--mu);padding:0 14px;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pokédex offline</h1>
+  <div class="row"><input id="q" type="search" placeholder="Nombre o número…" autocomplete="off"></div>
+  <div class="row" style="margin-top:8px">
+    <select id="ft"><option value="">Todos los tipos</option></select>
+    <select id="fg"><option value="">Todas las gens</option></select>
+  </div>
+</header>
+<div id="sync">
+  <p id="st">Comprobando datos guardados…</p>
+  <div id="bar"><i></i></div>
+  <button id="go">Descargar todo (necesita internet)</button>
+</div>
+<div id="cnt"></div>
+<div id="grid"></div>
+<div id="m"><div id="d"></div></div>
+
+<script>
+const API="https://pokeapi.co/api/v2",SPR="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/";
+const TOTAL=1025;
+const TIPOS={normal:"Normal",fire:"Fuego",water:"Agua",electric:"Eléctrico",grass:"Planta",ice:"Hielo",fighting:"Lucha",poison:"Veneno",ground:"Tierra",flying:"Volador",psychic:"Psíquico",bug:"Bicho",rock:"Roca",ghost:"Fantasma",dragon:"Dragón",dark:"Siniestro",steel:"Acero",fairy:"Hada"};
+const COL={normal:"#9a9a8a",fire:"#e8602c",water:"#4a90e2",electric:"#e6b800",grass:"#4caf50",ice:"#5bc7c7",fighting:"#b8392b",poison:"#9b4fb0",ground:"#c4a24c",flying:"#8a9be0",psychic:"#e0508a",bug:"#8fa820",rock:"#a89a58",ghost:"#6a56a0",dragon:"#5a3fd8",dark:"#5a4a40",steel:"#8a9ab0",fairy:"#e68fb5"};
+const GENS={"generation-i":1,"generation-ii":2,"generation-iii":3,"generation-iv":4,"generation-v":5,"generation-vi":6,"generation-vii":7,"generation-viii":8,"generation-ix":9};
+const STAT={hp:"PS",attack:"Ataque",defense:"Defensa","special-attack":"At. esp.","special-defense":"Def. esp.",speed:"Velocidad"};
+const $=s=>document.querySelector(s);
+let DEX=[],IMGS={};
+
+// ---------- IndexedDB ----------
+const dbp=new Promise((res,rej)=>{const r=indexedDB.open("pokedex",1);
+ r.onupgradeneeded=()=>{r.result.createObjectStore("mon",{keyPath:"id"});r.result.createObjectStore("img")};
+ r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const tx=(st,mode,fn)=>dbp.then(db=>new Promise((res,rej)=>{const t=db.transaction(st,mode);const o=fn(t);t.oncomplete=()=>res(o&&o.result);t.onerror=()=>rej(t.error)}));
+const allMon=()=>tx("mon","readonly",t=>t.objectStore("mon").getAll());
+const putMon=m=>tx("mon","readwrite",t=>t.objectStore("mon").put(m));
+const putImg=(id,b)=>tx("img","readwrite",t=>t.objectStore("img").put(b,id));
+const getImg=id=>tx("img","readonly",t=>t.objectStore("img").get(id));
+
+// ---------- descarga ----------
+async function j(u,n=4){for(let i=0;i<n;i++){try{const r=await fetch(u);if(r.ok)return await r.json()}catch(e){}await new Promise(r=>setTimeout(r,800*(i+1)))}throw new Error(u)}
+async function fetchOne(id){
+  const [p,s]=await Promise.all([j(`${API}/pokemon/${id}`),j(`${API}/pokemon-species/${id}`)]);
+  const nm=l=>(s.names.find(x=>x.language.name===l)||{}).name;
+  const ft=l=>{const a=s.flavor_text_entries.filter(x=>x.language.name===l);return a.length?a[a.length-1].flavor_text.replace(/[\n\f]/g," "):null};
+  const g=(s.genera.find(x=>x.language.name==="es")||{}).genus;
+  const mon={id,es:nm("es")||s.name,en:s.name,types:p.types.sort((a,b)=>a.slot-b.slot).map(t=>t.type.name),
+    h:p.height/10,w:p.weight/10,ab:p.abilities.map(a=>a.ability.name),
+    stats:p.stats.map(x=>[x.stat.name,x.base_stat]),gen:GENS[s.generation.name],
+    leg:s.is_legendary,myth:s.is_mythical,genus:g||"",txt:ft("es")||ft("en")||""};
+  await putMon(mon);
+  try{const r=await fetch(`${SPR}${id}.png`);if(r.ok)await putImg(id,await r.blob())}catch(e){}
+}
+async function sync(){
+  const have=new Set(DEX.map(m=>m.id));
+  const todo=[];for(let i=1;i<=TOTAL;i++)if(!have.has(i))todo.push(i);
+  $("#go").disabled=true;let done=TOTAL-todo.length,fail=0;
+  const upd=()=>{$("#bar i").style.width=(done/TOTAL*100)+"%";$("#st").textContent=`Descargando… ${done}/${TOTAL}`};
+  upd();
+  const q=[...todo];
+  await Promise.all(Array.from({length:6},async()=>{while(q.length){const id=q.shift();try{await fetchOne(id);done++}catch(e){fail++}upd()}}));
+  await load();
+  if(fail)$("#st").textContent+=` (${fail} fallaron, pulsa de nuevo)`;
+}
+
+// ---------- UI ----------
+const tag=t=>`<span class="t" style="background:${COL[t]}">${TIPOS[t]||t}</span>`;
+function url(id){const b=IMGS[id];return b?(IMGS[id]=typeof b==="string"?b:URL.createObjectURL(b)):""}
+async function ensureImg(id){if(IMGS[id]===undefined){IMGS[id]=(await getImg(id))||null}return IMGS[id]}
+function render(){
+  const q=$("#q").value.trim().toLowerCase(),t=$("#ft").value,g=$("#fg").value;
+  const list=DEX.filter(m=>(!q||m.es.toLowerCase().includes(q)||m.en.includes(q)||String(m.id)===q||String(m.id).padStart(4,"0").includes(q))&&(!t||m.types.includes(t))&&(!g||m.gen==g));
+  $("#cnt").textContent=`${list.length} Pokémon`;
+  const lim=list.slice(0,300);
+  $("#grid").innerHTML=lim.map(m=>`<div class="c" data-id="${m.id}"><img data-i="${m.id}" alt=""><small>#${String(m.id).padStart(4,"0")}</small><b>${m.es}</b>${m.types.map(tag).join("")}</div>`).join("")+(list.length>300?`<p style="grid-column:1/-1;text-align:center;color:var(--mu)">Mostrando 300. Afina la búsqueda.</p>`:"");
+  document.querySelectorAll("#grid img").forEach(async im=>{const id=+im.dataset.i;await ensureImg(id);const u=url(id);if(u)im.src=u})
+}
+async function show(id){
+  const m=DEX.find(x=>x.id===id);await ensureImg(id);
+  const mx=Math.max(...m.stats.map(s=>s[1]),150),tot=m.stats.reduce((a,s)=>a+s[1],0);
+  $("#d").innerHTML=`<button class="x" onclick="$('#m').classList.remove('on')">Cerrar</button>
+   <img src="${url(id)}" alt=""><h2 style="text-align:center;margin:4px 0">${m.es} <small style="color:var(--mu)">#${String(id).padStart(4,"0")}</small></h2>
+   <div style="text-align:center">${m.types.map(tag).join("")}<br><small style="color:var(--mu)">${m.genus} · Gen ${m.gen}${m.leg?" · Legendario":""}${m.myth?" · Singular":""}</small></div>
+   <p>${m.txt}</p>
+   <p style="color:var(--mu);font-size:14px">${m.h} m · ${m.w} kg · Habilidades: ${m.ab.join(", ")}<br>Nombre en inglés: ${m.en}</p>
+   ${m.stats.map(s=>`<div class="s"><span>${STAT[s[0]]||s[0]}</span><em><i style="width:${s[1]/mx*100}%"></i></em><span>${s[1]}</span></div>`).join("")}
+   <div class="s"><span><b>Total</b></span><em></em><span><b>${tot}</b></span></div>`;
+  $("#m").classList.add("on");
+}
+async function load(){
+  DEX=(await allMon()).sort((a,b)=>a.id-b.id);
+  const n=DEX.length;
+  $("#bar i").style.width=(n/TOTAL*100)+"%";
+  $("#st").textContent=n>=TOTAL?`✓ ${n}/${TOTAL} guardados. Ya funciona sin conexión.`:`${n}/${TOTAL} guardados. Descarga el resto con internet.`;
+  $("#go").style.display=n>=TOTAL?"none":"";$("#go").disabled=false;
+  render();
+}
+$("#ft").innerHTML+=Object.keys(TIPOS).map(t=>`<option value="${t}">${TIPOS[t]}</option>`).join("");
+$("#fg").innerHTML+=[1,2,3,4,5,6,7,8,9].map(g=>`<option value="${g}">Generación ${g}</option>`).join("");
+["input","change"].forEach(e=>{$("#q").addEventListener(e,render);$("#ft").addEventListener(e,render);$("#fg").addEventListener(e,render)});
+$("#grid").addEventListener("click",e=>{const c=e.target.closest(".c");if(c)show(+c.dataset.id)});
+$("#m").addEventListener("click",e=>{if(e.target.id==="m")$("#m").classList.remove("on")});
+$("#go").addEventListener("click",sync);
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+load().catch(e=>{$("#st").textContent="Este navegador no permite guardar datos: "+e.message});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
