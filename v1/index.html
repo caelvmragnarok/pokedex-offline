@@ -72,16 +72,24 @@ img:not([src]){opacity:0}
 <style>
 #m{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:10;padding:20px}
 #m.on{display:flex}
-#d{background:var(--card);width:100%;max-width:380px;max-height:90vh;overflow:auto;border-radius:20px;padding:20px;text-align:center;position:relative}
+#d{background:var(--card);width:100%;max-width:380px;max-height:90vh;overflow:auto;border-radius:20px;padding:20px 14px;text-align:center;position:relative}
 #d .big{width:200px;height:200px;max-width:100%;display:block;margin:0 auto}
 #d h3{margin:18px 0 8px;font-size:15px;color:var(--mu);font-weight:600;border-top:1px solid var(--bd);padding-top:14px}
-.evo{display:flex;align-items:center;justify-content:center;gap:4px;overflow-x:auto}
+.evo{display:flex;align-items:center;gap:4px;overflow-x:auto}
+.evo>:first-child{margin-left:auto}.evo>:last-child{margin-right:auto}
+.evo.long{gap:1px}
+.evo.long .en{width:66px;padding:4px 1px}
+.evo.long .en small{font-size:9px}
+.evo.long .en img{width:46px;height:46px}
+.evo.long .en span{font-size:10px;overflow-wrap:anywhere}
+.evo.long .ar{font-size:15px}
 .evo .col{display:flex;flex-direction:column;gap:4px}
 .evo .col.many{display:grid;grid-template-columns:1fr 1fr}
 .evo .ar{color:var(--mu);font-size:20px;flex:none}
 .en{background:none;border:2px solid transparent;border-radius:12px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;width:84px;color:var(--tx);font-weight:500}
 .en img{width:56px;height:56px}
-.en span{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.en span{font-size:12px;max-width:100%;line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.en.mega small{color:var(--ac);font-weight:600}
 .en small{font-size:10px;color:var(--mu);font-weight:400}
 .en.cur{border-color:var(--ac);background:var(--bg)}
 .evn{color:var(--mu);font-size:14px;margin:0}
@@ -320,17 +328,15 @@ async function show(id){
     <h3>Evoluciones</h3>${evoHTML(m)}${formsHTML(m)}`;
   $("#x").onclick=close;
   $("#d").scrollTop=0;
-  document.querySelectorAll("#d img[data-i]").forEach(im=>setImg(im,+im.dataset.i));
-  document.querySelectorAll("#d img[data-f]").forEach(im=>setFormImg(im,+im.dataset.f));
-  document.querySelectorAll("#d .fm").forEach(b=>b.onclick=()=>showForm(id,+b.dataset.f));
-  document.querySelectorAll("#d .en").forEach(b=>b.onclick=()=>{const k=+b.dataset.e;if(k!==id&&BYID[k])show(k)});
+  bindFicha(id,0);
   $("#m").classList.add("on");
 }
 const close=()=>$("#m").classList.remove("on");
 function formsHTML(m){
-  if(!m.forms||!m.forms.length)return "";
-  const groups=Object.keys(KINDS).map(k=>[k,m.forms.filter(f=>f.k===k)]).filter(g=>g[1].length);
-  return `<h3>Megaevolución y otras formas</h3>`+groups.map(([k,fs])=>`<div class="fk">${KINDS[k]}</div><div class="fs">`
+  const others=(m.forms||[]).filter(f=>f.k!=="mega");
+  if(!others.length)return "";
+  const groups=Object.keys(KINDS).map(k=>[k,others.filter(f=>f.k===k)]).filter(g=>g[1].length);
+  return `<h3>Otras formas</h3>`+groups.map(([k,fs])=>`<div class="fk">${KINDS[k]}</div><div class="fs">`
     +fs.map(f=>`<button class="fm" data-f="${f.id}"><img data-f="${f.id}" alt=""><span>${f.l}</span><div>${f.types.map(tag).join("")}</div></button>`).join("")+`</div>`).join("");
 }
 function showForm(bid,fid){
@@ -338,16 +344,38 @@ function showForm(bid,fid){
   $("#d").innerHTML=`<button id="x" aria-label="Cerrar">✕</button>
     <img class="big" data-f="${fid}" alt="${f.l}"><h2>${f.l}</h2><small>${KINDS[f.k]} de ${m.es} · #${pad(bid)}</small>
     <div class="ty">${f.types.map(tag).join("")}</div>
-    <button class="back" id="fb">← Volver a ${m.es}</button>`;
-  $("#x").onclick=close;$("#fb").onclick=()=>show(bid);$("#d").scrollTop=0;
-  setFormImg($("#d img[data-f]"),fid);
+    ${f.k==="mega"?`<h3>Evoluciones</h3>${evoHTML(m,fid)}`:`<button class="back" id="fb">← Volver a ${m.es}</button>`}`;
+  $("#x").onclick=close;if($("#fb"))$("#fb").onclick=()=>show(bid);$("#d").scrollTop=0;
+  bindFicha(bid,fid);
 }
-function evoHTML(m){
+// Cadena evolutiva con las megaevoluciones como un paso más.
+// cur: número del Pokémon que se está viendo; curF: número de forma si se está viendo una mega.
+function withMegas(n){
+  const megas=((BYID[n.i]||{}).forms||[]).filter(f=>f.k==="mega").map(f=>({i:n.i,mf:f.id,l:f.l,c:"Megaevolución",t:[]}));
+  return {...n,t:[...n.t.map(withMegas),...megas]};
+}
+function evoHTML(m,curF){
   if(!m.evo)return `<p class="evn">Aún no están descargadas. Pulsa «Descargar evoluciones» con internet.</p>`;
-  if(!m.evo.t.length)return `<p class="evn">${m.es} no evoluciona.</p>`;
-  const st=[];(function walk(n,d){(st[d]=st[d]||[]).push(n);n.t.forEach(c=>walk(c,d+1))})(m.evo,0);
-  const node=n=>{const x=BYID[n.i];return `<button class="en${n.i===m.id?" cur":""}" data-e="${n.i}"${x?"":" disabled"}><img data-i="${n.i}" alt=""><span>${x?x.es:"#"+pad(n.i)}</span>${n.c?`<small>${n.c}</small>`:""}</button>`};
-  return `<div class="evo">`+st.map((col,k)=>(k?`<div class="ar">→</div>`:"")+`<div class="col${col.length>4?" many":""}">${col.map(node).join("")}</div>`).join("")+`</div>`;
+  const tree=withMegas(m.evo);
+  if(!tree.t.length)return `<p class="evn">${m.es} no evoluciona.</p>`;
+  const st=[];(function walk(n,d){(st[d]=st[d]||[]).push(n);n.t.forEach(c=>walk(c,d+1))})(tree,0);
+  const long=st.length>3;
+  const node=n=>{
+    // en cadenas largas, "Mega Charizard X" se abrevia a "Mega X" para que quepa
+    const sh=long&&BYID[n.i]&&n.l?n.l.replace(" "+BYID[n.i].es,""):n.l,lab=sh==="Mega"?n.l:sh;
+    if(n.mf)return `<button class="en mega${n.mf===curF?" cur":""}" data-mb="${n.i}" data-mf="${n.mf}" aria-label="${n.l}"><img data-f="${n.mf}" alt=""><span>${lab}</span><small>${n.c}</small></button>`;
+    const x=BYID[n.i];
+    return `<button class="en${n.i===m.id&&!curF?" cur":""}" data-e="${n.i}"${x?"":" disabled"}><img data-i="${n.i}" alt=""><span>${x?x.es:"#"+pad(n.i)}</span>${n.c?`<small>${n.c}</small>`:""}</button>`;
+  };
+  return `<div class="evo${long?" long":""}">`+st.map((col,k)=>(k?`<div class="ar">→</div>`:"")+`<div class="col${col.length>4?" many":""}">${col.map(node).join("")}</div>`).join("")+`</div>`;
+}
+// Imágenes y toques de la ficha abierta
+function bindFicha(id,fid){
+  document.querySelectorAll("#d img[data-i]").forEach(im=>setImg(im,+im.dataset.i));
+  document.querySelectorAll("#d img[data-f]").forEach(im=>setFormImg(im,+im.dataset.f));
+  document.querySelectorAll("#d .fm").forEach(b=>b.onclick=()=>showForm(id,+b.dataset.f));
+  document.querySelectorAll("#d .en[data-e]").forEach(b=>b.onclick=()=>{const k=+b.dataset.e;if((k!==id||fid)&&BYID[k])show(k)});
+  document.querySelectorAll("#d .en[data-mf]").forEach(b=>b.onclick=()=>{const f=+b.dataset.mf;if(f!==fid)showForm(+b.dataset.mb,f)});
 }
 
 async function load(busy){
