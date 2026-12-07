@@ -68,8 +68,19 @@ img:not([src]){opacity:0}
 <style>
 #m{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:10;padding:20px}
 #m.on{display:flex}
-#d{background:var(--card);width:100%;max-width:360px;border-radius:20px;padding:20px;text-align:center;position:relative}
-#d img{width:220px;height:220px;max-width:100%;display:block;margin:0 auto}
+#d{background:var(--card);width:100%;max-width:380px;max-height:90vh;overflow:auto;border-radius:20px;padding:20px;text-align:center;position:relative}
+#d .big{width:200px;height:200px;max-width:100%;display:block;margin:0 auto}
+#d h3{margin:18px 0 8px;font-size:15px;color:var(--mu);font-weight:600;border-top:1px solid var(--bd);padding-top:14px}
+.evo{display:flex;align-items:center;justify-content:center;gap:4px;overflow-x:auto}
+.evo .col{display:flex;flex-direction:column;gap:4px}
+.evo .col.many{display:grid;grid-template-columns:1fr 1fr}
+.evo .ar{color:var(--mu);font-size:20px;flex:none}
+.en{background:none;border:2px solid transparent;border-radius:12px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;width:84px;color:var(--tx);font-weight:500}
+.en img{width:56px;height:56px}
+.en span{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.en small{font-size:10px;color:var(--mu);font-weight:400}
+.en.cur{border-color:var(--ac);background:var(--bg)}
+.evn{color:var(--mu);font-size:14px;margin:0}
 #d h2{margin:6px 0 2px;font-size:24px}
 #d small{color:var(--mu)}
 #d .ty{margin-top:10px}
@@ -112,13 +123,43 @@ async function fetchOne(id){
     leg:s.is_legendary,myth:s.is_mythical,genus:g||"",txt:ft("es")||ft("en")||""});
   try{const r=await fetch(`${SPR}${id}.png`);if(r.ok)await putImg(id,await r.blob())}catch(e){}
 }
+// Evoluciones: se guardan en cada Pokémon como árbol {i: número, c: condición, t: [siguientes]}
+const sid=u=>+String(u).split("/").filter(Boolean).pop();
+const ITEMS={"fire-stone":"Piedra Fuego","water-stone":"Piedra Agua","thunder-stone":"Piedra Trueno","leaf-stone":"Piedra Hoja","moon-stone":"Piedra Lunar","sun-stone":"Piedra Solar","shiny-stone":"Piedra Día","dusk-stone":"Piedra Noche","dawn-stone":"Piedra Alba","ice-stone":"Piedra Hielo"};
+function cond(d){
+  const x=(d||[])[0];if(!x)return null;const t=x.trigger&&x.trigger.name;
+  if(x.min_level)return `Nv. ${x.min_level}`;
+  if(t==="use-item"&&x.item)return ITEMS[x.item.name]||"Con objeto";
+  if(t==="trade")return "Intercambio";
+  if(x.min_happiness)return "Amistad";
+  return null;
+}
+const evoTree=n=>({i:sid(n.species.url),c:cond(n.evolution_details),t:(n.evolves_to||[]).map(evoTree)});
+const evoIds=(n,a=[])=>{a.push(n.i);n.t.forEach(c=>evoIds(c,a));return a};
+const evoDone=()=>{try{return new Set(JSON.parse(localStorage.getItem("pkEvoDone"))||[])}catch(e){return new Set()}};
+const missingEvo=()=>DEX.filter(m=>!m.evo).length;
+async function syncEvo(){
+  const done=evoDone(),save=()=>{try{localStorage.setItem("pkEvoDone",JSON.stringify([...done]))}catch(e){}};
+  const all=(await j(`${API}/evolution-chain?limit=2000`)).results.map(r=>sid(r.url));
+  const q=all.filter(id=>!done.has(id));let n=all.length-q.length,fail=0;
+  const upd=()=>{$("#bar i").style.width=(n/all.length*100)+"%";$("#st").textContent=`Descargando evoluciones… ${n}/${all.length}`};
+  upd();
+  await Promise.all(Array.from({length:6},async()=>{while(q.length){const id=q.shift();
+    try{const tr=evoTree((await j(`${API}/evolution-chain/${id}`)).chain);
+      for(const mid of evoIds(tr)){const m=BYID[mid];if(m){m.evo=tr;await putMon(m)}}
+      done.add(id);n++;if(n%25===0)save()}catch(e){fail++}upd()}}));
+  save();return fail;
+}
 async function sync(){
+  if(DEX.length>=TOTAL&&missingEvo()){$("#go").disabled=true;const f=await syncEvo().catch(()=>1);await load();if(f)$("#st").textContent+=" (algunas fallaron, pulsa de nuevo)";return}
   const have=new Set(DEX.map(m=>m.id)),q=[];
   for(let i=1;i<=TOTAL;i++)if(!have.has(i))q.push(i);
   $("#go").disabled=true;let done=TOTAL-q.length,fail=0;
   const upd=()=>{$("#bar i").style.width=(done/TOTAL*100)+"%";$("#st").textContent=`Descargando… ${done}/${TOTAL}`};
   upd();
   await Promise.all(Array.from({length:6},async()=>{while(q.length){const id=q.shift();try{await fetchOne(id);done++}catch(e){fail++}upd()}}));
+  await load();
+  if(!fail&&missingEvo())fail+=await syncEvo().catch(()=>1);
   await load();
   if(fail)$("#st").textContent+=` (${fail} fallaron, pulsa de nuevo)`;
 }
@@ -157,21 +198,34 @@ function render(){
 async function show(id){
   const m=BYID[id],u=await imgURL(id);
   $("#d").innerHTML=`<button id="x" aria-label="Cerrar">✕</button>
-    <img ${u?`src="${u}"`:""} alt="${m.es}"><h2>${m.es}</h2><small>#${pad(id)}</small>
+    <img class="big" ${u?`src="${u}"`:""} alt="${m.es}"><h2>${m.es}</h2><small>#${pad(id)}</small>
     <div class="ty">${m.types.map(tag).join("")}</div>
-    <p style="margin:10px 0 0;color:var(--mu);font-size:14px">Generación ${m.gen}${m.leg?" · Legendario":""}${m.myth?" · Singular":""}</p>`;
+    <p style="margin:10px 0 0;color:var(--mu);font-size:14px">Generación ${m.gen}${m.leg?" · Legendario":""}${m.myth?" · Singular":""}</p>
+    <h3>Evoluciones</h3>${evoHTML(m)}`;
   $("#x").onclick=close;
+  $("#d").scrollTop=0;
+  document.querySelectorAll("#d .en img").forEach(async im=>{const u=await imgURL(+im.dataset.i);if(u)im.src=u});
+  document.querySelectorAll("#d .en").forEach(b=>b.onclick=()=>{const k=+b.dataset.e;if(k!==id&&BYID[k])show(k)});
   $("#m").classList.add("on");
 }
 const close=()=>$("#m").classList.remove("on");
+function evoHTML(m){
+  if(!m.evo)return `<p class="evn">Aún no están descargadas. Pulsa «Descargar evoluciones» con internet.</p>`;
+  if(!m.evo.t.length)return `<p class="evn">${m.es} no evoluciona.</p>`;
+  const st=[];(function walk(n,d){(st[d]=st[d]||[]).push(n);n.t.forEach(c=>walk(c,d+1))})(m.evo,0);
+  const node=n=>{const x=BYID[n.i];return `<button class="en${n.i===m.id?" cur":""}" data-e="${n.i}"${x?"":" disabled"}><img data-i="${n.i}" alt=""><span>${x?x.es:"#"+pad(n.i)}</span>${n.c?`<small>${n.c}</small>`:""}</button>`};
+  return `<div class="evo">`+st.map((col,k)=>(k?`<div class="ar">→</div>`:"")+`<div class="col${col.length>4?" many":""}">${col.map(node).join("")}</div>`).join("")+`</div>`;
+}
 
 async function load(){
   DEX=(await allMon()).sort((a,b)=>a.id-b.id);BYID={};DEX.forEach(m=>BYID[m.id]=m);
   const n=DEX.length;
   $("#bar i").style.width=(n/TOTAL*100)+"%";
-  $("#st").textContent=n>=TOTAL?`✓ ${n}/${TOTAL} guardados. Funciona sin conexión.`:`${n}/${TOTAL} guardados. Descarga el resto con internet.`;
-  $("#go").style.display=n>=TOTAL?"none":"";$("#go").disabled=false;
-  $("#sync").style.display=n>=TOTAL?"none":"";
+  const me=n>=TOTAL?missingEvo():0,ok=n>=TOTAL&&!me;
+  $("#st").textContent=ok?`✓ ${n}/${TOTAL} guardados. Funciona sin conexión.`:n>=TOTAL?`Faltan las evoluciones de ${me} Pokémon. Descárgalas con internet.`:`${n}/${TOTAL} guardados. Descarga el resto con internet.`;
+  $("#go").textContent=n>=TOTAL?"Descargar evoluciones (necesita internet)":"Descargar todo (necesita internet)";
+  $("#go").style.display=ok?"none":"";$("#go").disabled=false;
+  $("#sync").style.display=ok?"none":"";
   render();
 }
 $("#q").addEventListener("input",render);
