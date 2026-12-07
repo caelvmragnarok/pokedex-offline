@@ -11,4 +11,4 @@ Datos: [PokeAPI](https://pokeapi.co). Pokémon y sus nombres son marca de Ninten
 ## Versiones
 
 - **Completa** (`/`): catálogo, ficha detallada, tabla de tipos, combates y minijuegos.
-- **v1** (`/v1/`): catálogo con buscador e interruptores por tipo; la ficha muestra foto, nombre, número, tipo y evoluciones.
+- **v1** (`/v1/`): catálogo con interruptores de tipo de colores; la ficha muestra foto, nombre, número, tipo y evoluciones.

@@ -16,7 +16,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font:16px/1.4 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:env(safe-area-inset-bottom)}
 header{position:sticky;top:0;z-index:5;background:var(--ac);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px}
-h1{margin:0 0 8px;font-size:20px}
+h1{margin:0;font-size:20px}
 input,button{font:inherit;border-radius:10px;border:0;padding:9px 11px}
 input{width:100%}
 button{cursor:pointer;font-weight:600}
@@ -28,18 +28,21 @@ img:not([src]){opacity:0}
 <body>
 <header>
   <h1>Pokédex</h1>
-  <input id="q" type="search" placeholder="Buscar por nombre o número…" autocomplete="off">
-  <div id="tw"><div id="tt" role="group" aria-label="Filtrar por tipo"></div><button id="tclr" hidden aria-label="Quitar filtros de tipo">✕</button></div>
 </header>
+<div id="tw">
+  <div id="th"><span>Tipos</span><button id="tclr" hidden>✕ Quitar</button></div>
+  <div id="tt" role="group" aria-label="Filtrar por tipo"></div>
+</div>
 
 <style>
-#tw{display:flex;align-items:center;gap:6px;margin:8px -12px 0 -12px;padding-right:12px}
-#tt{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;padding:2px 12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-#tt::-webkit-scrollbar{display:none}
-.tg{flex:none;border:2px solid rgba(255,255,255,.45);background:rgba(255,255,255,.12);color:#fff;padding:5px 11px;border-radius:16px;font-size:14px;font-weight:600}
-.tg[aria-pressed="true"]{background:var(--c);border-color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+#tw{background:var(--card);margin:12px;padding:10px 12px 12px;border-radius:14px;border:1px solid var(--bd)}
+#th{display:flex;align-items:center;justify-content:space-between;min-height:30px;margin-bottom:6px;color:var(--mu);font-size:14px;font-weight:600}
+#tt{display:flex;flex-wrap:wrap;gap:6px}
+.tg{background:var(--c);color:#fff;border:2px solid transparent;padding:5px 12px;border-radius:16px;font-size:14px;font-weight:600;transition:opacity .15s}
+#tt.some .tg{opacity:.38}
+#tt.some .tg[aria-pressed="true"]{opacity:1;border-color:var(--tx);box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .tg[aria-pressed="true"]::before{content:"✓ "}
-#tclr{flex:none;background:#fff;color:var(--ac);border-radius:16px;padding:6px 11px;font-size:14px;white-space:nowrap}
+#tclr{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:14px;padding:4px 10px;font-size:13px}
 </style>
 
 <style>
@@ -64,6 +67,7 @@ img:not([src]){opacity:0}
 </div>
 <div id="cnt"></div>
 <div id="grid"></div>
+<div id="end" style="height:1px"></div>
 
 <style>
 #m{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:10;padding:20px}
@@ -175,24 +179,33 @@ let ON=[];
 try{const s=JSON.parse(localStorage.getItem("pkV1Tipos"));if(Array.isArray(s))ON=s.filter(t=>TIPOS[t])}catch(e){}
 const saveOn=()=>{try{localStorage.setItem("pkV1Tipos",JSON.stringify(ON))}catch(e){}};
 function drawToggles(){
-  $("#tclr").hidden=!ON.length;$("#tclr").textContent=`✕ ${ON.length}`;
+  $("#tclr").hidden=!ON.length;$("#tclr").textContent=`✕ Quitar (${ON.length})`;
+  $("#tt").classList.toggle("some",ON.length>0);
   $("#tt").innerHTML=Object.keys(TIPOS).map(t=>`<button class="tg" data-t="${t}" aria-pressed="${ON.includes(t)}" style="--c:${COL[t]}">${TIPOS[t]}</button>`).join("");
 }
 function onToggle(e){
   const b=e.target.closest("button");if(!b)return;
   const t=b.dataset.t;ON=ON.includes(t)?ON.filter(x=>x!==t):[...ON,t];
-  const x=$("#tt").scrollLeft;saveOn();drawToggles();$("#tt").scrollLeft=x;render();
+  saveOn();drawToggles();render();
 }
 
-function render(){
-  const q=$("#q").value.trim().toLowerCase();
-  const list=DEX.filter(m=>(!q||m.es.toLowerCase().includes(q)||m.en.includes(q)||String(m.id)===q||pad(m.id).includes(q))&&(!ON.length||m.types.some(t=>ON.includes(t))));
-  $("#cnt").textContent=DEX.length?`${list.length} Pokémon`:"";
-  $("#grid").innerHTML=list.slice(0,300).map(m=>`<div class="c" data-id="${m.id}"><img data-i="${m.id}" alt=""><small>#${pad(m.id)}</small><b>${m.es}</b>${m.types.map(tag).join("")}</div>`).join("")
-    +(list.length>300?`<p style="grid-column:1/-1;text-align:center;color:var(--mu);font-size:13px">Mostrando 300. Busca o activa tipos para ver el resto.</p>`:"")
-    +(DEX.length&&!list.length?`<p style="grid-column:1/-1;text-align:center;color:var(--mu)">Ningún Pokémon coincide.</p>`:"");
-  document.querySelectorAll("#grid img").forEach(async im=>{const u=await imgURL(+im.dataset.i);if(u)im.src=u});
+// Catálogo por tandas: van apareciendo más tarjetas al bajar
+const CHUNK=120;let LIST=[],SHOWN=0;
+const card=m=>`<div class="c" data-id="${m.id}"><img data-i="${m.id}" alt=""><small>#${pad(m.id)}</small><b>${m.es}</b>${m.types.map(tag).join("")}</div>`;
+function more(){
+  if(SHOWN>=LIST.length)return;
+  const part=LIST.slice(SHOWN,SHOWN+CHUNK);SHOWN+=part.length;
+  $("#grid").insertAdjacentHTML("beforeend",part.map(card).join(""));
+  part.forEach(async m=>{const u=await imgURL(m.id),im=$(`#grid img[data-i="${m.id}"]`);if(u&&im)im.src=u});
 }
+function render(){
+  LIST=DEX.filter(m=>!ON.length||m.types.some(t=>ON.includes(t)));SHOWN=0;
+  $("#cnt").textContent=DEX.length?`${LIST.length} Pokémon`:"";
+  $("#grid").innerHTML=DEX.length&&!LIST.length?`<p style="grid-column:1/-1;text-align:center;color:var(--mu)">Ningún Pokémon coincide.</p>`:"";
+  more();
+}
+if("IntersectionObserver" in window)new IntersectionObserver(e=>{if(e[0].isIntersecting)more()},{rootMargin:"800px"}).observe(document.getElementById("end"));
+else addEventListener("scroll",()=>{if(innerHeight+scrollY>document.body.offsetHeight-800)more()});
 
 // Ficha: foto y tipo
 async function show(id){
@@ -228,7 +241,6 @@ async function load(){
   $("#sync").style.display=ok?"none":"";
   render();
 }
-$("#q").addEventListener("input",render);
 $("#tt").addEventListener("click",onToggle);
 $("#tclr").onclick=()=>{ON=[];saveOn();drawToggles();render()};
 drawToggles();
