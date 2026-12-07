@@ -85,6 +85,13 @@ img:not([src]){opacity:0}
 .en small{font-size:10px;color:var(--mu);font-weight:400}
 .en.cur{border-color:var(--ac);background:var(--bg)}
 .evn{color:var(--mu);font-size:14px;margin:0}
+.fk{margin:10px 0 4px;font-size:13px;color:var(--mu);font-weight:600}
+.fs{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.fm{background:var(--bg);border:1px solid var(--bd);border-radius:14px;padding:8px 6px;width:108px;display:flex;flex-direction:column;align-items:center;color:var(--tx);font-weight:500}
+.fm img{width:72px;height:72px;object-fit:contain}
+.fm span{font-size:12px;line-height:1.2;margin:2px 0}
+#d .fm .t{font-size:11px;padding:1px 7px;margin:1px;border-radius:9px}
+.back{background:var(--bg);color:var(--tx);border:1px solid var(--bd);margin-top:16px}
 #d h2{margin:6px 0 2px;font-size:24px}
 #d small{color:var(--mu)}
 #d .ty{margin-top:10px}
@@ -154,6 +161,52 @@ async function syncEvo(){
       done.add(id);n++;if(n%25===0)save()}catch(e){fail++}upd()}}));
   save();return fail;
 }
+// Formas especiales: megaevoluciones, formas regionales y Gigamax.
+// Se guardan en el Pokémon base (m.forms) y sus imágenes con la clave "f"+número de forma.
+const FORM_RE=/-(mega|gmax|alola|galar|hisui|paldea)(-|$)/;
+const REGION={alola:"de Alola",galar:"de Galar",hisui:"de Hisui",paldea:"de Paldea"};
+const EXTRA={"combat-breed":"raza Combatiente","blaze-breed":"raza Ardiente","aqua-breed":"raza Acuática",standard:"modo Normal",zen:"modo Daruma","single-strike":"Estilo Brusco","rapid-strike":"Estilo Fluido",amped:"Forma Aguda","low-key":"Forma Grave"};
+const KINDS={mega:"Megaevolución",region:"Forma regional",gmax:"Gigamax"};
+function formLabel(name,base,es){
+  const parts=name.slice(base.length+1).split("-");
+  if(parts[0]==="mega")return {k:"mega",l:`Mega ${es}${parts[1]?" "+parts[1].toUpperCase():""}`};
+  if(parts.includes("gmax")){const x=parts.filter(q=>q!=="gmax").join("-");return {k:"gmax",l:`${es} Gigamax${x?` (${EXTRA[x]||x})`:""}`}}
+  const r=parts.find(q=>REGION[q]),x=parts.filter(q=>q!==r).join("-");
+  return {k:"region",l:`${es} ${REGION[r]||r}${x?` (${EXTRA[x]||x})`:""}`};
+}
+const formsDone=()=>{try{return new Set(JSON.parse(localStorage.getItem("pkFormsDone"))||[])}catch(e){return new Set()}};
+const formsPending=()=>{try{return localStorage.getItem("pkFormsOk")!=="1"}catch(e){return true}};
+async function syncForms(){
+  const done=formsDone(),save=()=>{try{localStorage.setItem("pkFormsDone",JSON.stringify([...done]))}catch(e){}};
+  const all=(await j(`${API}/pokemon?limit=3000&offset=${TOTAL}`)).results
+    .filter(r=>FORM_RE.test(r.name)&&!/-(totem|cap)(-|$)/.test(r.name))
+    .map(r=>({id:sid(r.url),name:r.name}));
+  const q=all.filter(f=>!done.has(f.id));let n=all.length-q.length,fail=0;
+  const upd=()=>{$("#bar i").style.width=(n/all.length*100)+"%";$("#st").textContent=`Descargando megaevoluciones y formas… ${n}/${all.length}`};
+  upd();
+  await Promise.all(Array.from({length:4},async()=>{while(q.length){const f=q.shift();
+    try{
+      const p=await j(`${API}/pokemon/${f.id}`),bid=sid(p.species.url),base=BYID[bid];
+      if(base){
+        const {k,l}=formLabel(p.name,p.species.name,base.es);
+        const art=(p.sprites.other&&p.sprites.other["official-artwork"]&&p.sprites.other["official-artwork"].front_default)||p.sprites.front_default;
+        if(art){const r=await fetch(art);if(r.ok)await putImg("f"+f.id,await shrink(await r.blob()))}
+        const fo={id:f.id,k,l,types:p.types.sort((a,b)=>a.slot-b.slot).map(t=>t.type.name)};
+        base.forms=[...(base.forms||[]).filter(x=>x.id!==f.id),fo].sort((a,b)=>Object.keys(KINDS).indexOf(a.k)-Object.keys(KINDS).indexOf(b.k)||a.id-b.id);
+        await putMon(base);
+      }
+      done.add(f.id);n++;if(n%20===0)save();
+    }catch(e){fail++}upd()}}));
+  save();
+  if(!fail)try{localStorage.setItem("pkFormsOk","1")}catch(e){}
+  return fail;
+}
+const FIMG={};
+async function setFormImg(im,fid){
+  if(FIMG[fid]===undefined){const b=await getImg("f"+fid).catch(()=>null);FIMG[fid]=b?URL.createObjectURL(b):""}
+  if(FIMG[fid]&&im)im.src=FIMG[fid];
+}
+
 async function syncMons(){
   const have=new Set(DEX.map(m=>m.id)),q=[];
   for(let i=1;i<=TOTAL;i++)if(!have.has(i))q.push(i);
@@ -168,6 +221,7 @@ async function sync(){
   if(DEX.length<TOTAL)fail+=await syncMons();
   await load(true);
   if(!fail&&missingEvo())fail+=await syncEvo().catch(()=>1);
+  if(!fail&&formsPending())fail+=await syncForms().catch(()=>1);
   if(!fail&&missingHD())fail+=await syncHD();
   await load();
   if(fail)$("#st").textContent+=` (${fail} fallaron, pulsa de nuevo)`;
@@ -263,14 +317,31 @@ async function show(id){
     <img class="big" data-i="${id}" alt="${m.es}"><h2>${m.es}</h2><small>#${pad(id)}</small>
     <div class="ty">${m.types.map(tag).join("")}</div>
     <p style="margin:10px 0 0;color:var(--mu);font-size:14px">Generación ${m.gen}${m.leg?" · Legendario":""}${m.myth?" · Singular":""}</p>
-    <h3>Evoluciones</h3>${evoHTML(m)}`;
+    <h3>Evoluciones</h3>${evoHTML(m)}${formsHTML(m)}`;
   $("#x").onclick=close;
   $("#d").scrollTop=0;
   document.querySelectorAll("#d img[data-i]").forEach(im=>setImg(im,+im.dataset.i));
+  document.querySelectorAll("#d img[data-f]").forEach(im=>setFormImg(im,+im.dataset.f));
+  document.querySelectorAll("#d .fm").forEach(b=>b.onclick=()=>showForm(id,+b.dataset.f));
   document.querySelectorAll("#d .en").forEach(b=>b.onclick=()=>{const k=+b.dataset.e;if(k!==id&&BYID[k])show(k)});
   $("#m").classList.add("on");
 }
 const close=()=>$("#m").classList.remove("on");
+function formsHTML(m){
+  if(!m.forms||!m.forms.length)return "";
+  const groups=Object.keys(KINDS).map(k=>[k,m.forms.filter(f=>f.k===k)]).filter(g=>g[1].length);
+  return `<h3>Megaevolución y otras formas</h3>`+groups.map(([k,fs])=>`<div class="fk">${KINDS[k]}</div><div class="fs">`
+    +fs.map(f=>`<button class="fm" data-f="${f.id}"><img data-f="${f.id}" alt=""><span>${f.l}</span><div>${f.types.map(tag).join("")}</div></button>`).join("")+`</div>`).join("");
+}
+function showForm(bid,fid){
+  const m=BYID[bid],f=(m.forms||[]).find(x=>x.id===fid);if(!f)return;
+  $("#d").innerHTML=`<button id="x" aria-label="Cerrar">✕</button>
+    <img class="big" data-f="${fid}" alt="${f.l}"><h2>${f.l}</h2><small>${KINDS[f.k]} de ${m.es} · #${pad(bid)}</small>
+    <div class="ty">${f.types.map(tag).join("")}</div>
+    <button class="back" id="fb">← Volver a ${m.es}</button>`;
+  $("#x").onclick=close;$("#fb").onclick=()=>show(bid);$("#d").scrollTop=0;
+  setFormImg($("#d img[data-f]"),fid);
+}
 function evoHTML(m){
   if(!m.evo)return `<p class="evn">Aún no están descargadas. Pulsa «Descargar evoluciones» con internet.</p>`;
   if(!m.evo.t.length)return `<p class="evn">${m.es} no evoluciona.</p>`;
@@ -284,13 +355,14 @@ async function load(busy){
   await loadHDKeys();
   render();
   if(busy)return; // en mitad de una descarga no se toca el estado
-  const n=DEX.length,full=n>=TOTAL,me=full?missingEvo():0,mh=full&&!me?missingHD():0,ok=full&&!me&&!mh;
+  const n=DEX.length,full=n>=TOTAL,me=full?missingEvo():0,mf=full&&!me&&formsPending(),mh=full&&!me&&!mf?missingHD():0,ok=full&&!me&&!mf&&!mh;
   $("#bar i").style.width=(full?(TOTAL-mh)/TOTAL*100:n/TOTAL*100)+"%";
   $("#st").textContent=ok?`✓ ${n}/${TOTAL} guardados. Funciona sin conexión.`
     :!full?`${n}/${TOTAL} guardados. Descarga el resto con internet.`
     :me?`Faltan las evoluciones de ${me} Pokémon. Descárgalas con internet.`
+    :mf?`Faltan las megaevoluciones, formas regionales y Gigamax. Descárgalas con internet.`
     :`Faltan las imágenes en alta calidad de ${mh} Pokémon. Descárgalas con wifi: se bajan unos 100 MB, pero se guardan reducidas.`;
-  $("#go").textContent=!full?"Descargar todo (necesita internet)":me?"Descargar evoluciones (necesita internet)":"Descargar imágenes HD (mejor con wifi)";
+  $("#go").textContent=!full?"Descargar todo (necesita internet)":me?"Descargar evoluciones (necesita internet)":mf?"Descargar megaevoluciones y formas":"Descargar imágenes HD (mejor con wifi)";
   $("#go").style.display=ok?"none":"";$("#go").disabled=false;
   $("#sync").style.display=ok?"none":"";
 }

@@ -1,5 +1,5 @@
 // v1: guarda la página para que abra sin conexión. Los Pokémon van en IndexedDB.
-const V = "pokedex-v1-catalogo-7";
+const V = "pokedex-v1-catalogo-8";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "../icon-180.png", "../icon-192.png", "../icon-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
