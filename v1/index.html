@@ -21,7 +21,7 @@ input,button{font:inherit;border-radius:10px;border:0;padding:9px 11px}
 input{width:100%}
 button{cursor:pointer;font-weight:600}
 .t{display:inline-block;color:#fff;font-size:12px;padding:2px 9px;border-radius:10px;margin:2px}
-img{image-rendering:pixelated}
+img.px{image-rendering:pixelated}
 img:not([src]){opacity:0}
 </style>
 </head>
@@ -154,25 +154,74 @@ async function syncEvo(){
       done.add(id);n++;if(n%25===0)save()}catch(e){fail++}upd()}}));
   save();return fail;
 }
-async function sync(){
-  if(DEX.length>=TOTAL&&missingEvo()){$("#go").disabled=true;const f=await syncEvo().catch(()=>1);await load();if(f)$("#st").textContent+=" (algunas fallaron, pulsa de nuevo)";return}
+async function syncMons(){
   const have=new Set(DEX.map(m=>m.id)),q=[];
   for(let i=1;i<=TOTAL;i++)if(!have.has(i))q.push(i);
-  $("#go").disabled=true;let done=TOTAL-q.length,fail=0;
-  const upd=()=>{$("#bar i").style.width=(done/TOTAL*100)+"%";$("#st").textContent=`Descargando… ${done}/${TOTAL}`};
+  let done=TOTAL-q.length,fail=0;
+  const upd=()=>{$("#bar i").style.width=(done/TOTAL*100)+"%";$("#st").textContent=`Descargando Pokémon… ${done}/${TOTAL}`};
   upd();
   await Promise.all(Array.from({length:6},async()=>{while(q.length){const id=q.shift();try{await fetchOne(id);done++}catch(e){fail++}upd()}}));
-  await load();
+  return fail;
+}
+async function sync(){
+  $("#go").disabled=true;let fail=0;
+  if(DEX.length<TOTAL)fail+=await syncMons();
+  await load(true);
   if(!fail&&missingEvo())fail+=await syncEvo().catch(()=>1);
+  if(!fail&&missingHD())fail+=await syncHD();
   await load();
   if(fail)$("#st").textContent+=` (${fail} fallaron, pulsa de nuevo)`;
 }
 
 // Catálogo
 const tag=t=>`<span class="t" style="background:${COL[t]}">${TIPOS[t]||t}</span>`;
+// Imágenes: ilustración oficial reducida (clave "h"+número) si está; si no, el sprite pequeño
+const ART="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/";
+const HDPX=320;
+let HDSET=new Set();
+async function loadHDKeys(){
+  const ks=await tx("img","readonly",t=>t.objectStore("img").getAllKeys()).catch(()=>[]);
+  HDSET=new Set(ks.filter(k=>typeof k==="string"&&k[0]==="h").map(k=>+k.slice(1)));
+}
+const missingHD=()=>DEX.filter(m=>!HDSET.has(m.id)).length;
 async function imgURL(id){
-  if(IMGS[id]===undefined){const b=await getImg(id).catch(()=>null);IMGS[id]=b?URL.createObjectURL(b):""}
+  if(IMGS[id]===undefined){
+    let b=HDSET.has(id)?await getImg("h"+id).catch(()=>null):null;const hd=!!b;
+    if(!b)b=await getImg(id).catch(()=>null);
+    IMGS[id]=b?{u:URL.createObjectURL(b),hd}:{u:"",hd:false};
+  }
   return IMGS[id];
+}
+async function setImg(im,id){const r=await imgURL(id);if(r.u&&im){im.src=r.u;im.classList.toggle("px",!r.hd)}}
+function decode(blob){
+  if(window.createImageBitmap)return createImageBitmap(blob);
+  return new Promise((res,rej)=>{const u=URL.createObjectURL(blob),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=rej;i.src=u});
+}
+async function shrink(blob){
+  const im=await decode(blob),W=im.width,H=im.height,s=Math.min(1,HDPX/Math.max(W,H));
+  const c=document.createElement("canvas");c.width=Math.round(W*s);c.height=Math.round(H*s);
+  const x=c.getContext("2d");x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";x.drawImage(im,0,0,c.width,c.height);
+  if(im.close)im.close();
+  let b=await new Promise(r=>c.toBlob(r,"image/webp",.85));
+  if(!b||b.type!=="image/webp")b=await new Promise(r=>c.toBlob(r,"image/png"));
+  return b;
+}
+async function fetchHD(id){
+  let r;for(let i=0;i<3;i++){try{r=await fetch(`${ART}${id}.png`);if(r.ok)break}catch(e){}await sleep(800*(i+1))}
+  if(!r||!r.ok)throw new Error("img "+id);
+  const b=await shrink(await r.blob());
+  await putImg("h"+id,b);HDSET.add(id);
+  if(IMGS[id]&&IMGS[id].u)URL.revokeObjectURL(IMGS[id].u);
+  delete IMGS[id];
+  document.querySelectorAll(`img[data-i="${id}"]`).forEach(im=>setImg(im,id));
+  return b.size;
+}
+async function syncHD(){
+  const q=DEX.filter(m=>!HDSET.has(m.id)).map(m=>m.id),tot=DEX.length;let n=tot-q.length,fail=0,bytes=0;
+  const upd=()=>{$("#bar i").style.width=(n/tot*100)+"%";$("#st").textContent=`Descargando imágenes HD… ${n}/${tot}`+(bytes?` · ${(bytes/1048576).toFixed(1)} MB guardados`:"")};
+  upd();
+  await Promise.all(Array.from({length:4},async()=>{while(q.length){const id=q.shift();try{bytes+=await fetchHD(id);n++}catch(e){fail++}upd()}}));
+  return fail;
 }
 // Filtro por tipo: interruptores; con varios activos salen los que tienen cualquiera de ellos
 let ON=[];
@@ -196,7 +245,7 @@ function more(){
   if(SHOWN>=LIST.length)return;
   const part=LIST.slice(SHOWN,SHOWN+CHUNK);SHOWN+=part.length;
   $("#grid").insertAdjacentHTML("beforeend",part.map(card).join(""));
-  part.forEach(async m=>{const u=await imgURL(m.id),im=$(`#grid img[data-i="${m.id}"]`);if(u&&im)im.src=u});
+  part.forEach(m=>setImg($(`#grid img[data-i="${m.id}"]`),m.id));
 }
 function render(){
   LIST=DEX.filter(m=>!ON.length||m.types.some(t=>ON.includes(t)));SHOWN=0;
@@ -209,15 +258,15 @@ else addEventListener("scroll",()=>{if(innerHeight+scrollY>document.body.offsetH
 
 // Ficha: foto y tipo
 async function show(id){
-  const m=BYID[id],u=await imgURL(id);
+  const m=BYID[id];
   $("#d").innerHTML=`<button id="x" aria-label="Cerrar">✕</button>
-    <img class="big" ${u?`src="${u}"`:""} alt="${m.es}"><h2>${m.es}</h2><small>#${pad(id)}</small>
+    <img class="big" data-i="${id}" alt="${m.es}"><h2>${m.es}</h2><small>#${pad(id)}</small>
     <div class="ty">${m.types.map(tag).join("")}</div>
     <p style="margin:10px 0 0;color:var(--mu);font-size:14px">Generación ${m.gen}${m.leg?" · Legendario":""}${m.myth?" · Singular":""}</p>
     <h3>Evoluciones</h3>${evoHTML(m)}`;
   $("#x").onclick=close;
   $("#d").scrollTop=0;
-  document.querySelectorAll("#d .en img").forEach(async im=>{const u=await imgURL(+im.dataset.i);if(u)im.src=u});
+  document.querySelectorAll("#d img[data-i]").forEach(im=>setImg(im,+im.dataset.i));
   document.querySelectorAll("#d .en").forEach(b=>b.onclick=()=>{const k=+b.dataset.e;if(k!==id&&BYID[k])show(k)});
   $("#m").classList.add("on");
 }
@@ -230,16 +279,20 @@ function evoHTML(m){
   return `<div class="evo">`+st.map((col,k)=>(k?`<div class="ar">→</div>`:"")+`<div class="col${col.length>4?" many":""}">${col.map(node).join("")}</div>`).join("")+`</div>`;
 }
 
-async function load(){
+async function load(busy){
   DEX=(await allMon()).sort((a,b)=>a.id-b.id);BYID={};DEX.forEach(m=>BYID[m.id]=m);
-  const n=DEX.length;
-  $("#bar i").style.width=(n/TOTAL*100)+"%";
-  const me=n>=TOTAL?missingEvo():0,ok=n>=TOTAL&&!me;
-  $("#st").textContent=ok?`✓ ${n}/${TOTAL} guardados. Funciona sin conexión.`:n>=TOTAL?`Faltan las evoluciones de ${me} Pokémon. Descárgalas con internet.`:`${n}/${TOTAL} guardados. Descarga el resto con internet.`;
-  $("#go").textContent=n>=TOTAL?"Descargar evoluciones (necesita internet)":"Descargar todo (necesita internet)";
+  await loadHDKeys();
+  render();
+  if(busy)return; // en mitad de una descarga no se toca el estado
+  const n=DEX.length,full=n>=TOTAL,me=full?missingEvo():0,mh=full&&!me?missingHD():0,ok=full&&!me&&!mh;
+  $("#bar i").style.width=(full?(TOTAL-mh)/TOTAL*100:n/TOTAL*100)+"%";
+  $("#st").textContent=ok?`✓ ${n}/${TOTAL} guardados. Funciona sin conexión.`
+    :!full?`${n}/${TOTAL} guardados. Descarga el resto con internet.`
+    :me?`Faltan las evoluciones de ${me} Pokémon. Descárgalas con internet.`
+    :`Faltan las imágenes en alta calidad de ${mh} Pokémon. Descárgalas con wifi: se bajan unos 100 MB, pero se guardan reducidas.`;
+  $("#go").textContent=!full?"Descargar todo (necesita internet)":me?"Descargar evoluciones (necesita internet)":"Descargar imágenes HD (mejor con wifi)";
   $("#go").style.display=ok?"none":"";$("#go").disabled=false;
   $("#sync").style.display=ok?"none":"";
-  render();
 }
 $("#tt").addEventListener("click",onToggle);
 $("#tclr").onclick=()=>{ON=[];saveOn();drawToggles();render()};
