@@ -1,13 +1,13 @@
 // Guarda la "carcasa" de la app para que abra sin conexión.
 // Los datos de los Pokémon van aparte, en IndexedDB.
 // Red primero (para recibir actualizaciones) y, si no hay red en 3 s, la copia guardada.
-const V = "pokedex-v5";
+const V = "pokedex-v6";
 const SHELL = ["./", "index.html", "battle.js", "runner.js", "memory.js", "maze.js", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => /^pokedex-v\d+$/.test(k) && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);

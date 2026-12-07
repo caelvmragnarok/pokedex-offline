@@ -7,3 +7,8 @@ Enciclopedia Pokémon (1025 especies) que funciona sin conexión. PWA de una sol
 3. Después funciona sin conexión.
 
 Datos: [PokeAPI](https://pokeapi.co). Pokémon y sus nombres son marca de Nintendo / Game Freak; uso personal.
+
+## Versiones
+
+- **Completa** (`/`): catálogo, ficha detallada, tabla de tipos, combates y minijuegos.
+- **v1** (`/v1/`): solo el catálogo con buscador; la ficha muestra foto, nombre, número y tipo.

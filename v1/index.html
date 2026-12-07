@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#c0392b">
+<meta name="apple-mobile-web-app-title" content="Pokédex v1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<title>Pokédex v1</title>
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--tx:#1b1b1f;--mu:#6b6b76;--ac:#c0392b;--bd:#e3e3e8}
+@media(prefers-color-scheme:dark){:root{--bg:#121214;--card:#1d1d21;--tx:#f1f1f3;--mu:#9a9aa5;--bd:#2c2c32}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:16px/1.4 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:5;background:var(--ac);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px}
+h1{margin:0 0 8px;font-size:20px}
+input,button{font:inherit;border-radius:10px;border:0;padding:9px 11px}
+input{width:100%}
+button{cursor:pointer;font-weight:600}
+.t{display:inline-block;color:#fff;font-size:12px;padding:2px 9px;border-radius:10px;margin:2px}
+img{image-rendering:pixelated}
+img:not([src]){opacity:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pokédex</h1>
+  <input id="q" type="search" placeholder="Buscar por nombre o número…" autocomplete="off">
+</header>
+
+<style>
+#sync{background:var(--card);margin:12px;padding:12px;border-radius:14px;border:1px solid var(--bd)}
+#st{margin:0;color:var(--mu);font-size:14px}
+#bar{height:8px;border-radius:4px;background:var(--bd);overflow:hidden;margin:8px 0}
+#bar i{display:block;height:100%;width:0;background:var(--ac);transition:width .2s}
+#go{width:100%;background:var(--ac);color:#fff}
+#cnt{color:var(--mu);padding:0 14px;font-size:13px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;padding:12px}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:8px;text-align:center;cursor:pointer}
+.c img{width:80px;height:80px}
+.c small{color:var(--mu);display:block}
+.c b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+<div id="sync">
+  <p id="st">Comprobando datos guardados…</p>
+  <div id="bar"><i></i></div>
+  <button id="go">Descargar todo (necesita internet)</button>
+</div>
+<div id="cnt"></div>
+<div id="grid"></div>
+
+<style>
+#m{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:10;padding:20px}
+#m.on{display:flex}
+#d{background:var(--card);width:100%;max-width:360px;border-radius:20px;padding:20px;text-align:center;position:relative}
+#d img{width:220px;height:220px;max-width:100%;display:block;margin:0 auto}
+#d h2{margin:6px 0 2px;font-size:24px}
+#d small{color:var(--mu)}
+#d .ty{margin-top:10px}
+#d .t{font-size:15px;padding:4px 14px;border-radius:14px}
+#x{position:absolute;top:10px;right:10px;background:var(--bg);color:var(--tx);padding:6px 11px}
+</style>
+<div id="m"><div id="d"></div></div>
+
+<script>
+const API="https://pokeapi.co/api/v2",SPR="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/";
+const TOTAL=1025;
+const TIPOS={normal:"Normal",fire:"Fuego",water:"Agua",electric:"Eléctrico",grass:"Planta",ice:"Hielo",fighting:"Lucha",poison:"Veneno",ground:"Tierra",flying:"Volador",psychic:"Psíquico",bug:"Bicho",rock:"Roca",ghost:"Fantasma",dragon:"Dragón",dark:"Siniestro",steel:"Acero",fairy:"Hada"};
+const COL={normal:"#9a9a8a",fire:"#e8602c",water:"#4a90e2",electric:"#d4a800",grass:"#4caf50",ice:"#4bb8b8",fighting:"#b8392b",poison:"#9b4fb0",ground:"#b8943c",flying:"#7f90d8",psychic:"#e0508a",bug:"#8fa820",rock:"#a08f48",ghost:"#6a56a0",dragon:"#5a3fd8",dark:"#5a4a40",steel:"#7f8fa5",fairy:"#d97aa6"};
+const GENS={"generation-i":1,"generation-ii":2,"generation-iii":3,"generation-iv":4,"generation-v":5,"generation-vi":6,"generation-vii":7,"generation-viii":8,"generation-ix":9};
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(4,"0");
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let DEX=[],BYID={},IMGS={};
+
+// Datos guardados en el navegador (mismo formato que la versión completa)
+const dbp=new Promise((res,rej)=>{const r=indexedDB.open("pokedex",1);
+ r.onupgradeneeded=()=>{r.result.createObjectStore("mon",{keyPath:"id"});r.result.createObjectStore("img")};
+ r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const tx=(st,mode,fn)=>dbp.then(db=>new Promise((res,rej)=>{const t=db.transaction(st,mode);const o=fn(t);t.oncomplete=()=>res(o&&o.result);t.onerror=()=>rej(t.error)}));
+const allMon=()=>tx("mon","readonly",t=>t.objectStore("mon").getAll());
+const putMon=m=>tx("mon","readwrite",t=>t.objectStore("mon").put(m));
+const putImg=(id,b)=>tx("img","readwrite",t=>t.objectStore("img").put(b,id));
+const getImg=id=>tx("img","readonly",t=>t.objectStore("img").get(id));
+
+// Descarga
+async function j(u,n=4){for(let i=0;i<n;i++){try{const r=await fetch(u);if(r.ok)return await r.json()}catch(e){}await sleep(800*(i+1))}throw new Error(u)}
+async function fetchOne(id){
+  const [p,s]=await Promise.all([j(`${API}/pokemon/${id}`),j(`${API}/pokemon-species/${id}`)]);
+  const nm=l=>(s.names.find(x=>x.language.name===l)||{}).name;
+  const ft=l=>{const a=s.flavor_text_entries.filter(x=>x.language.name===l);return a.length?a[a.length-1].flavor_text.replace(/[\n\f]/g," "):null};
+  const g=(s.genera.find(x=>x.language.name==="es")||{}).genus;
+  await putMon({id,es:nm("es")||s.name,en:s.name,types:p.types.sort((a,b)=>a.slot-b.slot).map(t=>t.type.name),
+    h:p.height/10,w:p.weight/10,ab:p.abilities.map(a=>a.ability.name),
+    stats:p.stats.map(x=>[x.stat.name,x.base_stat]),gen:GENS[s.generation.name],
+    leg:s.is_legendary,myth:s.is_mythical,genus:g||"",txt:ft("es")||ft("en")||""});
+  try{const r=await fetch(`${SPR}${id}.png`);if(r.ok)await putImg(id,await r.blob())}catch(e){}
+}
+async function sync(){
+  const have=new Set(DEX.map(m=>m.id)),q=[];
+  for(let i=1;i<=TOTAL;i++)if(!have.has(i))q.push(i);
+  $("#go").disabled=true;let done=TOTAL-q.length,fail=0;
+  const upd=()=>{$("#bar i").style.width=(done/TOTAL*100)+"%";$("#st").textContent=`Descargando… ${done}/${TOTAL}`};
+  upd();
+  await Promise.all(Array.from({length:6},async()=>{while(q.length){const id=q.shift();try{await fetchOne(id);done++}catch(e){fail++}upd()}}));
+  await load();
+  if(fail)$("#st").textContent+=` (${fail} fallaron, pulsa de nuevo)`;
+}
+
+// Catálogo
+const tag=t=>`<span class="t" style="background:${COL[t]}">${TIPOS[t]||t}</span>`;
+async function imgURL(id){
+  if(IMGS[id]===undefined){const b=await getImg(id).catch(()=>null);IMGS[id]=b?URL.createObjectURL(b):""}
+  return IMGS[id];
+}
+function render(){
+  const q=$("#q").value.trim().toLowerCase();
+  const list=DEX.filter(m=>!q||m.es.toLowerCase().includes(q)||m.en.includes(q)||String(m.id)===q||pad(m.id).includes(q));
+  $("#cnt").textContent=DEX.length?`${list.length} Pokémon`:"";
+  $("#grid").innerHTML=list.slice(0,300).map(m=>`<div class="c" data-id="${m.id}"><img data-i="${m.id}" alt=""><small>#${pad(m.id)}</small><b>${m.es}</b></div>`).join("")
+    +(list.length>300?`<p style="grid-column:1/-1;text-align:center;color:var(--mu);font-size:13px">Mostrando 300. Busca para ver el resto.</p>`:"");
+  document.querySelectorAll("#grid img").forEach(async im=>{const u=await imgURL(+im.dataset.i);if(u)im.src=u});
+}
+
+// Ficha: foto y tipo
+async function show(id){
+  const m=BYID[id],u=await imgURL(id);
+  $("#d").innerHTML=`<button id="x" aria-label="Cerrar">✕</button>
+    <img ${u?`src="${u}"`:""} alt="${m.es}"><h2>${m.es}</h2><small>#${pad(id)}</small>
+    <div class="ty">${m.types.map(tag).join("")}</div>`;
+  $("#x").onclick=close;
+  $("#m").classList.add("on");
+}
+const close=()=>$("#m").classList.remove("on");
+
+async function load(){
+  DEX=(await allMon()).sort((a,b)=>a.id-b.id);BYID={};DEX.forEach(m=>BYID[m.id]=m);
+  const n=DEX.length;
+  $("#bar i").style.width=(n/TOTAL*100)+"%";
+  $("#st").textContent=n>=TOTAL?`✓ ${n}/${TOTAL} guardados. Funciona sin conexión.`:`${n}/${TOTAL} guardados. Descarga el resto con internet.`;
+  $("#go").style.display=n>=TOTAL?"none":"";$("#go").disabled=false;
+  $("#sync").style.display=n>=TOTAL?"none":"";
+  render();
+}
+$("#q").addEventListener("input",render);
+$("#grid").addEventListener("click",e=>{const c=e.target.closest(".c");if(c)show(+c.dataset.id)});
+$("#m").addEventListener("click",e=>{if(e.target.id==="m")close()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
+$("#go").addEventListener("click",sync);
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+load().catch(e=>{$("#st").textContent="Este navegador no permite guardar datos: "+e.message});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
