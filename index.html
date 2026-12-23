@@ -136,7 +136,7 @@ img:not([src]){opacity:0}
 .game.off{opacity:.5;cursor:default}
 .gi{font-size:34px;width:48px;text-align:center}
 #gmem select{background:var(--card);color:var(--tx);border:1px solid var(--bd)}
-#mgrid{display:grid;gap:8px;margin:0 12px 16px}
+#mgrid{display:grid;gap:8px;margin:0 auto 16px;width:calc(100% - 24px)}
 .mc{aspect-ratio:3/4;padding:0;background:none;perspective:700px;border-radius:12px;touch-action:manipulation}
 .mc .in{position:relative;width:100%;height:100%;transition:transform .35s;transform-style:preserve-3d}
 .mc.up .in{transform:rotateY(180deg)}
@@ -194,9 +194,9 @@ img:not([src]){opacity:0}
 </section>
 
 <style>
-#m{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;z-index:10}
+#m{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:10}
 #m.on{display:flex}
-#d{background:var(--card);width:100%;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 20px)}
+#d{background:var(--card);width:100%;max-width:680px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 20px)}
 #d .big{width:200px;height:200px;display:block;margin:0 auto}
 .s{display:flex;align-items:center;gap:8px;font-size:13px;margin:3px 0}
 .s span:first-child{width:64px;color:var(--mu)}
@@ -228,7 +228,6 @@ img:not([src]){opacity:0}
 .fm img{width:72px;height:72px;object-fit:contain}
 .fm span{font-size:12px;line-height:1.2;margin:2px 0}
 #d .fm .t{font-size:11px;padding:1px 7px;margin:1px;border-radius:9px}
-.back{background:var(--bg);color:var(--tx);border:1px solid var(--bd);margin-top:16px}
 #d h3{text-align:center;color:var(--mu);border-top:1px solid var(--bd);padding-top:12px;margin-top:16px}
 .it{display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid var(--bd);cursor:pointer}
 .it img{width:44px;height:44px}
@@ -637,11 +636,14 @@ function startMaze(){
   if(!DEX.length){modal(`<p>Primero descarga los Pokémon en la pestaña Pokédex.</p>`);return}
   withGamePokemon(async()=>{
     panel("gmaze");$("#zwin").hidden=true;
-    const size=$("#zsize").value,[cols,rows]=size.split("x").map(Number);
+    const size=$("#zsize").value;let [cols,rows]=size.split("x").map(Number);
+    scrollTo(0,0);
+    const zc=$("#zc"),mazeH=()=>Math.max(200,innerHeight-(zc.getBoundingClientRect().top+scrollY)-84);
+    if(zc.clientWidth>mazeH()*1.1)[cols,rows]=[rows,cols];
     try{localStorage.setItem("pkMazeSize",size)}catch(e){}
     const m=BYID[RUNID],img=await loadImage(await imgURL(RUNID)),best=mazeBest()[size];
     stopMaze();
-    MAZE=PokeMaze.create($("#zc"),{img,name:m.es,color:COL[m.types[0]],cols,rows,
+    MAZE=PokeMaze.create(zc,{img,name:m.es,color:COL[m.types[0]],cols,rows,maxHeight:mazeH,
       onState:s=>{$("#zstat").textContent=`${m.es} · Pasos ${s.moves} · ${s.secs} s`+(s.hints?` · Pistas ${s.hints}`:"")+(best?` · Récord ${best.secs} s`:"")},
       onWin:r=>{
         const all=mazeBest(),old=all[size],rec=!r.hints&&(!old||r.secs<old.secs);
@@ -661,6 +663,16 @@ const imgKeys=()=>tx("img","readonly",t=>t.objectStore("img").getAllKeys());
 const memPrefs=()=>{try{return JSON.parse(localStorage.getItem("pkMemPrefs"))||{}}catch(e){return {}}};
 const memBest=k=>{try{return JSON.parse(localStorage.getItem("pkMemBest"))||{}}catch(e){return {}}};
 function stopMem(){if(MEM){MEM.stop();MEM=null}}
+function fitMem(){
+  const g=$("#mgrid");if(!g||$("#gmem").hidden||!g.children.length)return;
+  const n=g.children.length,gap=8,W=g.parentElement.clientWidth-24;
+  const H=Math.max(260,innerHeight-(g.getBoundingClientRect().top+scrollY)-16);
+  let best=[4,0];
+  for(let c=3;c<=8;c++){const r=Math.ceil(n/c),w=Math.min((W-gap*(c-1))/c,(H-gap*(r-1))/r*3/4);if(w>best[1])best=[c,w]}
+  g.style.gridTemplateColumns=`repeat(${best[0]},minmax(0,1fr))`;
+  g.style.maxWidth=Math.floor(best[0]*best[1]+gap*(best[0]-1))+"px";
+}
+addEventListener("resize",fitMem);
 async function startMem(){
   stopGames();
   if(!DEX.length){modal(`<p>Primero descarga los Pokémon en la pestaña Pokédex.</p>`);return}
@@ -675,6 +687,7 @@ async function startMem(){
   const chosen=PokeMemory.shuffle([...cand]).slice(0,pairs);
   const pool=await Promise.all(chosen.map(async m=>({id:m.id,name:m.es,url:await imgURL(m.id)})));
   const key=pairs+"-"+(gen||"all"),best=memBest()[key];
+  scrollTo(0,0);
   MEM=PokeMemory.create($("#mgrid"),{pool,cols:4,
     onState:s=>{$("#mstat").textContent=`Parejas ${s.found}/${s.pairs} · Movimientos ${s.moves} · ${s.secs} s`+(best?` · Récord: ${best.moves} mov.`:"")},
     onWin:r=>{
@@ -687,6 +700,7 @@ async function startMem(){
       $("#magain").onclick=startMem;
       $("#mwin").scrollIntoView({behavior:"smooth",block:"center"});
     }});
+  fitMem();
   scrollTo(0,0);
 }
 async function startRun(){

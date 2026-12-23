@@ -47,7 +47,10 @@
 
     function resize() {
       const d = window.devicePixelRatio || 1;
-      Wd = cv.clientWidth; cs = Math.floor(Wd / cols); ox = Math.floor((Wd - cs * cols) / 2);
+      Wd = cv.clientWidth;
+      const maxH = opt.maxHeight ? opt.maxHeight() : Infinity; // alto disponible en pantalla
+      cs = Math.max(10, Math.floor(Math.min(Wd / cols, (maxH - 4) / rows)));
+      ox = Math.floor((Wd - cs * cols) / 2);
       const H = cs * rows + 4;
       cv.style.height = H + "px";
       cv.width = Math.round(Wd * d); cv.height = Math.round(H * d);
