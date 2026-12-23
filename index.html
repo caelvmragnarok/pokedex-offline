@@ -105,7 +105,15 @@ img:not([src]){opacity:0}
 </section>
 
 <style>
-.vs{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;margin:12px}
+.vs{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;margin:12px;position:relative}
+.spr{display:inline-block;will-change:transform}
+#s0 .spr img{transform:scaleX(-1)}
+.pj{position:absolute;z-index:4;font-size:34px;line-height:1;pointer-events:none;width:52px;height:52px;margin:-26px 0 0 -26px;display:flex;align-items:center;justify-content:center;border-radius:50%}
+.ft{position:absolute;z-index:5;pointer-events:none;font-weight:800;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.45);color:#fff;font-size:22px}
+.ft.dmg{color:#ff4d4d;font-size:26px}
+.ft.sup{color:#ffd23f;font-size:20px}
+.ft.low{color:#c9c9d1;font-size:17px}
+.ft.crit{color:#ff9f1a;font-size:20px}
 .slot{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:8px;text-align:center;min-height:190px;cursor:pointer;min-width:0}
 .slot img{width:96px;height:96px}
 .slot b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -574,7 +582,7 @@ function slotHTML(i){
   const id=SEL[i],m=id&&BYID[id];
   if(!m)return `<div class="q">?</div><span class="mu">Toca para elegir</span>`;
   const b=PB.build(m);
-  return `<img data-i="${id}" alt=""><b>${m.es}</b><div>${m.types.map(tag).join("")}</div>
+  return `<div class="spr"><img data-i="${id}" alt=""></div><b>${m.es}</b><div>${m.types.map(tag).join("")}</div>
     <div class="hp"><i id="hb${i}" style="width:100%"></i></div><small class="mu" id="ht${i}">${b.hp}/${b.hp} PS</small>`;
 }
 function setHP(i,hp,max){const f=hp/max,b=$("#hb"+i);if(b){b.style.width=f*100+"%";b.style.background=hpCol(f)}const t=$("#ht"+i);if(t)t.textContent=`${hp}/${max} PS`}
@@ -712,24 +720,77 @@ async function startRun(){
   stopRun();
   RUN=PokeRunner.create($("#gc"),{img,name:m.es,color:COL[m.types[0]]});
 }
+// Animaciones del combate (Web Animations); "Saltar" las termina al momento
+const FX={normal:"💥",fire:"🔥",water:"💧",electric:"⚡",grass:"🍃",ice:"❄️",fighting:"👊",poison:"🟣",ground:"🟤",flying:"🌪️",psychic:"🌀",bug:"🐛",rock:"🪨",ghost:"👻",dragon:"🐉",dark:"🌑",steel:"⚙️",fairy:"✨"};
+let SKIP=false;
+const calm=()=>SKIP||(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches);
+const anim=(el,kf,o)=>calm()||!el||!el.animate?Promise.resolve():el.animate(kf,o).finished.catch(()=>{});
+const wait=ms=>calm()?Promise.resolve():sleep(ms);
+function centerIn(el,box){const r=el.getBoundingClientRect(),b=box.getBoundingClientRect();return {x:r.left-b.left+r.width/2,y:r.top-b.top+r.height/2}}
+function floatText(box,x,y,text,cls,delay=0){
+  if(calm())return;
+  const d=document.createElement("div");d.className="ft "+cls;d.textContent=text;d.style.left=x+"px";d.style.top=y+"px";d.style.opacity=0;box.appendChild(d);
+  d.animate([{transform:"translate(-50%,0) scale(.5)",opacity:0},{transform:"translate(-50%,-14px) scale(1.15)",opacity:1,offset:.2},{transform:"translate(-50%,-22px) scale(1)",opacity:1,offset:.7},{transform:"translate(-50%,-46px) scale(1)",opacity:0}],{duration:1200,delay,easing:"ease-out"})
+    .finished.then(()=>d.remove(),()=>d.remove());
+}
+async function animateHit(s){
+  const box=$(".vs"),i=s.i,j=1-i,A=$(`#s${i} .spr`),D=$(`#s${j} .spr`);
+  if(calm()||!A||!D)return;
+  const ca=centerIn(A,box),cd=centerIn(D,box),dx=cd.x-ca.x,dy=cd.y-ca.y,mv=s.move;
+  const col=mv.type?COL[mv.type]:"#8a8a95",icon=mv.type?FX[mv.type]:"💢";
+  if(mv.cat==="phys"){
+    // embestida hasta el rival
+    await anim(A,[{transform:"translate(0,0)"},{transform:`translate(${dx*.6}px,${dy*.6}px) scale(1.12)`}],{duration:220,easing:"ease-in"});
+    A.animate&&A.animate([{transform:`translate(${dx*.6}px,${dy*.6}px) scale(1.12)`},{transform:"translate(0,0)"}],{duration:260,easing:"ease-out"});
+  }else{
+    // carga y lanza un proyectil del color de su tipo
+    await anim(A,[{transform:"scale(1)"},{transform:`translateX(${-Math.sign(dx)*10}px) scale(1.08)`},{transform:"scale(1)"}],{duration:220});
+    const pj=document.createElement("div");pj.className="pj";pj.textContent=icon;
+    pj.style.background=`radial-gradient(circle,${col}cc 0%,${col}55 45%,transparent 70%)`;
+    pj.style.left=ca.x+"px";pj.style.top=ca.y+"px";box.appendChild(pj);
+    await anim(pj,[{transform:"translate(0,0) scale(.6) rotate(0)"},{transform:`translate(${dx}px,${dy}px) scale(1.2) rotate(${Math.sign(dx)*360}deg)`}],{duration:420,easing:"ease-in"});
+    pj.remove();
+  }
+  // impacto: destello, sacudida y textos
+  const burst=document.createElement("div");burst.className="pj";burst.textContent=mv.cat==="phys"?"💥":icon;
+  burst.style.background=`radial-gradient(circle,#fff 0%,${col}aa 40%,transparent 72%)`;burst.style.left=cd.x+"px";burst.style.top=cd.y+"px";box.appendChild(burst);
+  anim(burst,[{transform:"scale(.4)",opacity:1},{transform:`scale(${s.crit?2.4:1.8})`,opacity:0}],{duration:450,easing:"ease-out"}).then(()=>burst.remove());
+  const k=s.crit?14:9;
+  anim(D,[{transform:"translateX(0)",filter:"brightness(1)"},{transform:`translateX(${k}px)`,filter:"brightness(2.2)"},{transform:`translateX(${-k}px)`,filter:"brightness(1)"},{transform:`translateX(${k*.6}px)`,filter:"brightness(2.2)"},{transform:"translateX(0)",filter:"brightness(1)"}],{duration:420});
+  if(s.crit)anim(box,[{filter:"brightness(1)"},{filter:"brightness(1.6)"},{filter:"brightness(1)"}],{duration:260});
+  floatText(box,cd.x,cd.y-6,`−${s.dmg}`,"dmg");
+  if(mv.type&&mv.e>1)floatText(box,cd.x,cd.y+44,mv.e>=4?"¡Súper eficaz ×4!":"¡Súper eficaz!","sup",200);
+  else if(mv.type&&mv.e<1)floatText(box,cd.x,cd.y+44,"Poco eficaz…","low",200);
+  if(s.crit)floatText(box,cd.x,cd.y+(mv.type&&mv.e!==1?70:44),"¡Crítico!","crit",120);
+  await wait(260);
+}
 async function fight(){
-  if(busy)return;busy=true;
+  if(busy)return;busy=true;SKIP=false;
   const a=BYID[SEL[0]],b=BYID[SEL[1]],nm=[a.es,b.es],r=PB.battle(a,b);
   drawBattle();
+  $("#fight").disabled=false;$("#fight").textContent="⏩ Saltar";
   $("#res").hidden=false;$("#res").innerHTML=`<div id="log"></div>`;
   const lg=$("#log");
+  await wait(400);
   for(const s of r.log){
-    await sleep(600);
-    const j=1-s.i;setHP(j,s.hp[j],r.maxhp[j]);
+    const j=1-s.i;
+    await animateHit(s);
+    setHP(j,s.hp[j],r.maxhp[j]);
     const how=s.move.type?`con un ataque ${TIPOS[s.move.type]}`:"con Forcejeo";
     const note=(s.crit?" · ¡golpe crítico!":"")+(s.move.type&&s.move.e>1?" · ¡súper eficaz!":s.move.e<1?" · no es muy eficaz…":"");
     lg.insertAdjacentHTML("beforeend",`<p><span class="mu">T${s.turn}</span> <b>${nm[s.i]}</b> ataca ${how}: −${s.dmg} PS${note}${s.hp[j]===0?` · <b>${nm[j]} se debilitó</b>`:""}</p>`);
     lg.scrollTop=lg.scrollHeight;
+    await wait(550);
   }
-  await sleep(300);
+  if(r.winner>=0){
+    const L=$(`#s${1-r.winner} .spr`),W=$(`#s${r.winner} .spr`);
+    await anim(L,[{transform:"translateY(0)",opacity:1,filter:"grayscale(0)"},{transform:"translateY(36px) scale(.85)",opacity:.25,filter:"grayscale(1)"}],{duration:700,easing:"ease-in"});
+    if(L){L.style.opacity=".25";L.style.filter="grayscale(1)";L.style.transform="translateY(36px) scale(.85)"}
+    anim(W,[{transform:"translateY(0)"},{transform:"translateY(-22px)"},{transform:"translateY(0)"},{transform:"translateY(-12px)"},{transform:"translateY(0)"}],{duration:800,easing:"ease-out"});
+  }
   lg.insertAdjacentHTML("beforeend",r.winner<0?`<p><b>Empate tras ${r.turns} turnos.</b></p>`:`<p style="font-size:18px;margin-top:8px">🏆 <b>¡Gana ${nm[r.winner]}!</b> <span class="mu">(${r.turns} turnos)</span></p>`);
   lg.scrollTop=lg.scrollHeight;
-  busy=false;$("#fight").disabled=$("#sim").disabled=false;
+  busy=false;SKIP=false;$("#fight").textContent="⚔️ Combatir";$("#fight").disabled=$("#sim").disabled=false;
 }
 function sim(){
   if(busy)return;
@@ -770,7 +831,7 @@ $("#m").addEventListener("click",e=>{if(e.target.id==="m")closeModal()});
 $("#go").addEventListener("click",sync);
 $("#s0").onclick=()=>openPicker(0);$("#s1").onclick=()=>openPicker(1);
 $("#swap").onclick=()=>{if(busy)return;SEL=[SEL[1],SEL[0]];saveSel();$("#res").hidden=true;drawBattle()};
-$("#fight").onclick=fight;$("#sim").onclick=sim;
+$("#fight").onclick=()=>{if(busy)SKIP=true;else fight()};$("#sim").onclick=sim;
 $("#g-run").onclick=startRun;
 $("#gback").onclick=showGameMenu;
 $("#g-maze").onclick=startMaze;$("#zback").onclick=showGameMenu;$("#znew").onclick=startMaze;
