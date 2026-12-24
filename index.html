@@ -239,7 +239,19 @@ img:not([src]){opacity:0}
 #d h3{text-align:center;color:var(--mu);border-top:1px solid var(--bd);padding-top:12px;margin-top:16px}
 .it{display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid var(--bd);cursor:pointer}
 .it img{width:44px;height:44px}
-.it span{flex:1;min-width:0}
+.it .nm{flex:1;min-width:0}
+.it .its{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px;max-width:46%}
+.it small{color:var(--mu)}
+#m.top{align-items:flex-start;padding-top:calc(env(safe-area-inset-top) + 10px)}
+#m.top #d{border-radius:20px;display:flex;flex-direction:column;overflow:hidden;padding-bottom:12px}
+#m.top #d>*{flex:none}
+#m.top .x{align-self:flex-end}
+#m.top h3{border-top:none;padding-top:0;margin:-34px 90px 10px!important;min-height:34px;display:flex;align-items:center;justify-content:center}
+#m.top #pl{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;min-height:0}
+#ptt{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 8px}
+#ptt .tg{padding:3px 9px;font-size:12px}
+#ptt.some .tg{opacity:.38}
+#ptt.some .tg[aria-pressed="true"]{opacity:1;border-color:var(--tx);box-shadow:0 1px 4px rgba(0,0,0,.3)}
 </style>
 <div id="m"><div id="d"></div></div>
 
@@ -431,8 +443,8 @@ async function syncHD(){
 }
 function loadImgs(sel){document.querySelectorAll(sel).forEach(im=>setImg(im,+im.dataset.i))}
 const match=(m,q)=>!q||m.es.toLowerCase().includes(q)||m.en.includes(q)||String(m.id)===q||pad(m.id).includes(q);
-function modal(html){$("#d").innerHTML=`<button class="x" id="xclose">Cerrar</button>`+html;$("#xclose").onclick=closeModal;$("#m").classList.add("on");$("#d").scrollTop=0}
-function closeModal(){$("#m").classList.remove("on")}
+function modal(html){$("#m").classList.remove("top");$("#d").style.height="";$("#d").innerHTML=`<button class="x" id="xclose">Cerrar</button>`+html;$("#xclose").onclick=closeModal;$("#m").classList.add("on");$("#d").scrollTop=0}
+function closeModal(){$("#m").classList.remove("on","top");$("#d").style.height=""}
 
 // Debilidades / resistencias al defender
 function defChips(types,ab){
@@ -528,8 +540,10 @@ function showForm(bid,fid){
    ${f.k==="mega"?`<h3>Evoluciones</h3>${evoHTML(m,fid)}`:""}
    <h3>Al defender recibe</h3>${defChips(f.types,ab)}
    <h3>Sus ataques son súper eficaces contra</h3>${offChips(f.types)}
-   <div class="row" style="margin-top:14px"><button class="btn2" id="fb">← Volver a ${m.es}</button></div>`);
+   ${FBYID[fid]?`<div class="row" style="margin-top:14px"><button class="btn" data-fpick="0">Combate: lado A</button><button class="btn" data-fpick="1">Combate: lado B</button></div>`:""}
+   <div class="row" style="margin-top:8px"><button class="btn2" id="fb">← Volver a ${m.es}</button></div>`);
   $("#fb").onclick=()=>show(bid);
+  document.querySelectorAll("[data-fpick]").forEach(b=>b.onclick=()=>{SEL[+b.dataset.fpick]=fid;saveSel();closeModal();view("combate")});
   bindFicha(bid,fid);
 }
 // Cadena evolutiva con las megaevoluciones como un paso más.
@@ -579,10 +593,10 @@ function drawProf(){
 // Combate
 const hpCol=f=>f>.5?"var(--ok)":f>.2?"#e6a100":"var(--bad)";
 function slotHTML(i){
-  const id=SEL[i],m=id&&BYID[id];
+  const id=SEL[i],m=id&&getMon(id);
   if(!m)return `<div class="q">?</div><span class="mu">Toca para elegir</span>`;
   const b=PB.build(m);
-  return `<div class="spr"><img data-i="${id}" alt=""></div><b>${m.es}</b><div>${m.types.map(tag).join("")}</div>
+  return `<div class="spr"><img data-a="${id}" alt=""></div><b>${m.es}</b><div>${m.types.map(tag).join("")}</div>
     <div class="hp"><i id="hb${i}" style="width:100%"></i></div><small class="mu" id="ht${i}">${b.hp}/${b.hp} PS</small>`;
 }
 function setHP(i,hp,max){const f=hp/max,b=$("#hb"+i);if(b){b.style.width=f*100+"%";b.style.background=hpCol(f)}const t=$("#ht"+i);if(t)t.textContent=`${hp}/${max} PS`}
@@ -592,31 +606,53 @@ function effTxt(mv){
   return `ataque ${tag(mv.type)} ${mv.cat==="phys"?"físico":"especial"} → ${w}`;
 }
 function drawBattle(){
-  $("#s0").innerHTML=slotHTML(0);$("#s1").innerHTML=slotHTML(1);loadImgs(".slot img");
-  const ok=SEL[0]&&SEL[1]&&BYID[SEL[0]]&&BYID[SEL[1]];
+  $("#s0").innerHTML=slotHTML(0);$("#s1").innerHTML=slotHTML(1);
+  document.querySelectorAll(".slot img[data-a]").forEach(im=>anyImg(im,+im.dataset.a));
+  const ok=SEL[0]&&SEL[1]&&getMon(SEL[0])&&getMon(SEL[1]);
   $("#fight").disabled=$("#sim").disabled=!ok||busy;
   if(!DEX.length){$("#pre").innerHTML=`<p class="mu" style="margin:0">Primero descarga los Pokémon en la pestaña Pokédex.</p>`;return}
   if(!ok){$("#pre").innerHTML=`<p class="mu" style="margin:0">Elige dos Pokémon tocando las casillas, o desde la ficha de cualquier Pokémon.</p>`;return}
-  const a=BYID[SEL[0]],b=BYID[SEL[1]],A=PB.build(a),B=PB.build(b),ma=PB.bestMove(A,B),mb=PB.bestMove(B,A);
+  const a=getMon(SEL[0]),b=getMon(SEL[1]),A=PB.build(a),B=PB.build(b),ma=PB.bestMove(A,B),mb=PB.bestMove(B,A);
   const first=A.spe>B.spe?a.es:B.spe>A.spe?b.es:"al azar (misma velocidad)";
   $("#pre").innerHTML=`<p style="margin:0 0 6px"><b>${a.es}</b> usará ${effTxt(ma)}</p>
     <p style="margin:0 0 6px"><b>${b.es}</b> usará ${effTxt(mb)}</p>
     <p class="mu" style="margin:0">Ataca primero: <b>${first}</b> (Velocidad ${A.spe} contra ${B.spe})</p>`;
 }
-function pickPokemon(title,cb){
+let PICK_ON=[];
+function pickPokemon(title,cb,opt={}){
   if(!DEX.length){modal(`<p>Primero descarga los Pokémon en la pestaña Pokédex.</p>`);return}
-  modal(`<h3 style="margin-top:4px">${title}</h3>
-    <input id="pq" type="search" placeholder="Nombre o número…" autocomplete="off" style="width:100%;margin-bottom:6px"><div id="pl"></div>`);
-  const draw=()=>{const q=$("#pq").value.trim().toLowerCase();
-    $("#pl").innerHTML=DEX.filter(m=>match(m,q)).slice(0,60).map(m=>`<div class="it" data-id="${m.id}"><img data-i="${m.id}" alt=""><span>#${pad(m.id)} <b>${m.es}</b></span>${m.types.map(tag).join("")}</div>`).join("")||`<p class="mu">Sin resultados.</p>`;
-    loadImgs("#pl img")};
+  modal(`<h3 style="margin:4px 0 8px">${title}</h3>
+    <input id="pq" type="search" placeholder="Nombre o número…" autocomplete="off" style="width:100%">
+    <div id="ptt" role="group" aria-label="Filtrar por tipo"></div><div id="pl"></div>`);
+  $("#m").classList.add("top");
+  // altura fija y ajustada al teclado: el buscador no se mueve aunque haya pocos resultados
+  const fit=()=>{if(!$("#m").classList.contains("top"))return;const vv=window.visualViewport,h=(vv?vv.height:innerHeight)-24;$("#d").style.height=Math.max(260,Math.min(h,innerHeight*.88))+"px"};
+  fit();if(window.visualViewport){visualViewport.onresize=fit}
+  const items=[];
+  DEX.forEach(m=>{items.push({m,id:m.id,num:m.id});
+    if(opt.forms)(m.forms||[]).forEach(f=>{const F=FBYID[f.id];if(F)items.push({m:F,id:f.id,num:m.id,form:true})})});
+  const drawT=()=>{$("#ptt").classList.toggle("some",PICK_ON.length>0);
+    $("#ptt").innerHTML=Object.keys(TIPOS).map(t=>`<button class="tg" data-t="${t}" aria-pressed="${PICK_ON.includes(t)}" style="--c:${COL[t]}">${TIPOS[t]}</button>`).join("")
+      +(PICK_ON.length?`<button class="tg" data-clr="1" style="--c:var(--mu)">✕ Quitar</button>`:"")};
+  const draw=()=>{
+    const q=$("#pq").value.trim().toLowerCase();
+    const list=items.filter(x=>(!q||x.m.es.toLowerCase().includes(q)||(x.m.en||"").includes(q)||String(x.num)===q||pad(x.num).includes(q))&&(!PICK_ON.length||x.m.types.some(t=>PICK_ON.includes(t))));
+    $("#pl").innerHTML=list.slice(0,80).map(x=>`<div class="it" data-id="${x.id}"><img data-a="${x.id}" alt=""><span class="nm">${x.form?`<small>#${pad(x.num)}</small>`:`#${pad(x.num)}`} <b>${x.m.es}</b></span><div class="its">${x.m.types.map(tag).join("")}</div></div>`).join("")
+      +(list.length>80?`<p class="mu" style="text-align:center">Hay ${list.length}. Escribe un nombre o filtra por tipo para ver el resto.</p>`:"")
+      ||`<p class="mu">Sin resultados.</p>`;
+    $("#pl").scrollTop=0;
+    document.querySelectorAll("#pl img[data-a]").forEach(im=>anyImg(im,+im.dataset.a));
+  };
+  $("#ptt").onclick=e=>{const b=e.target.closest("button");if(!b)return;
+    if(b.dataset.clr)PICK_ON=[];else{const t=b.dataset.t;PICK_ON=PICK_ON.includes(t)?PICK_ON.filter(x=>x!==t):[...PICK_ON,t]}
+    drawT();draw()};
   $("#pq").oninput=draw;
   $("#pl").onclick=e=>{const it=e.target.closest(".it");if(it){closeModal();cb(+it.dataset.id)}};
-  draw();
+  drawT();draw();
 }
 function openPicker(i){
   if(busy)return;
-  pickPokemon(`Elige Pokémon · lado ${i?"B":"A"}`,id=>{SEL[i]=id;saveSel();$("#res").hidden=true;drawBattle()});
+  pickPokemon(`Elige Pokémon · lado ${i?"B":"A"}`,id=>{SEL[i]=id;saveSel();$("#res").hidden=true;drawBattle()},{forms:true});
 }
 
 // Minijuegos
@@ -766,7 +802,7 @@ async function animateHit(s){
 }
 async function fight(){
   if(busy)return;busy=true;SKIP=false;
-  const a=BYID[SEL[0]],b=BYID[SEL[1]],nm=[a.es,b.es],r=PB.battle(a,b);
+  const a=getMon(SEL[0]),b=getMon(SEL[1]),nm=[a.es,b.es],r=PB.battle(a,b);
   drawBattle();
   $("#fight").disabled=false;$("#fight").textContent="⏩ Saltar";
   $("#res").hidden=false;$("#res").innerHTML=`<div id="log"></div>`;
@@ -788,13 +824,13 @@ async function fight(){
     if(L){L.style.opacity=".25";L.style.filter="grayscale(1)";L.style.transform="translateY(36px) scale(.85)"}
     anim(W,[{transform:"translateY(0)"},{transform:"translateY(-22px)"},{transform:"translateY(0)"},{transform:"translateY(-12px)"},{transform:"translateY(0)"}],{duration:800,easing:"ease-out"});
   }
-  lg.insertAdjacentHTML("beforeend",r.winner<0?`<p><b>Empate tras ${r.turns} turnos.</b></p>`:`<p style="font-size:18px;margin-top:8px">🏆 <b>¡Gana ${nm[r.winner]}!</b> <span class="mu">(${r.turns} turnos)</span></p>`);
+  lg.insertAdjacentHTML("beforeend",r.winner<0?`<p><b>Empate tras ${r.turns} turnos.</b></p>`:`<p style="font-size:18px;margin-top:8px">🏆 <b>¡Gana ${nm[r.winner]}!</b> <span class="mu">(${r.turns} ${r.turns===1?"turno":"turnos"})</span></p>`);
   lg.scrollTop=lg.scrollHeight;
   busy=false;SKIP=false;$("#fight").textContent="⚔️ Combatir";$("#fight").disabled=$("#sim").disabled=false;
 }
 function sim(){
   if(busy)return;
-  const a=BYID[SEL[0]],b=BYID[SEL[1]],w=PB.many(a,b,1000),p=x=>Math.round(x/10);
+  const a=getMon(SEL[0]),b=getMon(SEL[1]),w=PB.many(a,b,1000),p=x=>Math.round(x/10);
   drawBattle();
   $("#res").hidden=false;
   $("#res").innerHTML=`<h3 style="margin-top:0">1000 combates simulados</h3>
@@ -803,8 +839,16 @@ function sim(){
 }
 
 // ---------- arranque ----------
+// Megaevoluciones y formas regionales como luchadores (número = número de forma)
+let FBYID={};
+function buildFighters(){
+  FBYID={};
+  DEX.forEach(m=>(m.forms||[]).forEach(f=>{if(f.k!=="gmax"&&f.stats&&f.stats.length)FBYID[f.id]={id:f.id,es:f.l,en:"",types:f.types,stats:f.stats,ab:f.ab||m.ab,base:m.id,k:f.k}}));
+}
+const getMon=id=>BYID[id]||FBYID[id];
+function anyImg(im,id){if(!BYID[id]&&FBYID[id])setFormImg(im,id);else setImg(im,id)}
 async function load(busy){
-  DEX=(await allMon()).sort((a,b)=>a.id-b.id);BYID={};DEX.forEach(m=>BYID[m.id]=m);
+  DEX=(await allMon()).sort((a,b)=>a.id-b.id);BYID={};DEX.forEach(m=>BYID[m.id]=m);buildFighters();
   await loadHDKeys();
   render();drawBattle();
   if(busy)return; // en mitad de una descarga no se toca el estado
