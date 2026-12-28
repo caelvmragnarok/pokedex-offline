@@ -242,6 +242,19 @@ img:not([src]){opacity:0}
 .it .nm{flex:1;min-width:0}
 .it .its{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px;max-width:46%}
 .it small{color:var(--mu)}
+.cg{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:8px}
+.cg button{padding:0;background:none;border-radius:7px;aspect-ratio:245/342;overflow:hidden;position:relative}
+.cg img{width:100%;height:100%;object-fit:cover;display:block;border-radius:7px;background:var(--bd)}
+.cg span{position:absolute;inset:auto 0 0 0;font-size:10px;color:var(--mu);padding:2px}
+.crow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.crow button{flex:1;min-width:140px}
+#cst{font-size:13px;color:var(--mu);margin:6px 0 0}
+#cz{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.88);display:none;flex-direction:column;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 8px) 8px calc(env(safe-area-inset-bottom) + 8px)}
+#cz.on{display:flex}
+#cz img{max-width:94vw;max-height:80vh;border-radius:14px;box-shadow:0 6px 30px rgba(0,0,0,.6)}
+#cz p{color:#eee;margin:10px 0 6px;font-size:15px;text-align:center}
+#cz .zr{display:flex;gap:10px}
+#cz .zr button{background:rgba(255,255,255,.15);color:#fff;min-width:64px;font-size:20px}
 #m.top{align-items:flex-start;padding-top:calc(env(safe-area-inset-top) + 10px)}
 #m.top #d{border-radius:20px;display:flex;flex-direction:column;overflow:hidden;padding-bottom:12px}
 #m.top #d>*{flex:none}
@@ -254,6 +267,7 @@ img:not([src]){opacity:0}
 #ptt.some .tg[aria-pressed="true"]{opacity:1;border-color:var(--tx);box-shadow:0 1px 4px rgba(0,0,0,.3)}
 </style>
 <div id="m"><div id="d"></div></div>
+<div id="cz" role="dialog" aria-label="Carta"><img alt=""><p></p><div class="zr"><button id="czp" aria-label="Anterior">◀</button><button id="czx" aria-label="Cerrar">✕</button><button id="czn" aria-label="Siguiente">▶</button></div></div>
 
 <script src="battle.js"></script>
 <script src="runner.js"></script>
@@ -518,11 +532,114 @@ async function show(id){
    <h3>Al defender recibe</h3>${defChips(m.types,m.ab)}
    <h3>Sus ataques son súper eficaces contra</h3>${offChips(m.types)}
    <div class="row" style="margin-top:14px"><button class="btn" data-pick="0">Combate: lado A</button><button class="btn" data-pick="1">Combate: lado B</button></div>
-   <div class="row" style="margin-top:8px"><button class="btn2" id="playme">🎮 Jugar a los minijuegos con él</button></div>`);
+   <div class="row" style="margin-top:8px"><button class="btn2" id="playme">🎮 Jugar a los minijuegos con él</button></div>
+   <h3>Cartas</h3><div id="cards"></div>`);
   document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{SEL[+b.dataset.pick]=id;saveSel();closeModal();view("combate")});
   $("#playme").onclick=()=>{setRunner(id);closeModal();view("juegos")};
   bindFicha(id,0);
+  drawCards(m);
 }
+
+// ---------- Cartas del juego de cartas (TCGdex) ----------
+// Se ven con internet; cada Pokémon puede guardar las suyas (lista en m.cards, imágenes con clave "c:"+id).
+const TCG="https://api.tcgdex.net/v2/";
+const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+async function tcgList(m){
+  const word=new RegExp(`(^|[\\s-])${escRe(m.es)}($|[\\s-])`,"i");
+  const tries=[["es",`dexId=eq:${m.id}`],["es",`name=${encodeURIComponent(m.es)}`,1],["en",`dexId=eq:${m.id}`],["en",`name=${encodeURIComponent(m.es)}`,1]];
+  let reached=false;
+  for(const [lang,q,byName] of tries){
+    try{
+      const r=await fetch(`${TCG}${lang}/cards?${q}`);reached=true;if(!r.ok)continue;
+      let a=await r.json();
+      if(!Array.isArray(a)||!a.length||a.length>1500)continue; // >1500: el filtro no se aplicó
+      if(byName)a=a.filter(c=>word.test(c.name||""));
+      a=a.filter(c=>c.image);
+      if(a.length)return {ok:true,lang,list:a.map(c=>({id:c.id,n:c.name,img:c.image})).reverse()};
+    }catch(e){}
+  }
+  return {ok:reached,list:[]};
+}
+const CIMG={};
+async function cardURL(c,saved){
+  if(!saved)return c.img+"/low.webp";
+  if(CIMG[c.id]===undefined){const b=await getImg("c:"+c.id).catch(()=>null);CIMG[c.id]=b?URL.createObjectURL(b):""}
+  return CIMG[c.id]||c.img+"/low.webp";
+}
+async function toJpeg(blob,maxW){
+  const im=await decode(blob),s=Math.min(1,maxW/im.width),c=document.createElement("canvas");
+  c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);
+  const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality="high";x.drawImage(im,0,0,c.width,c.height);
+  if(im.close)im.close();
+  return await new Promise(r=>c.toBlob(r,"image/jpeg",.82));
+}
+let CARDS=[],CSAVED=false,CZI=0;
+function cardsGrid(list,saved){
+  return `<div class="cg">${list.map((c,i)=>`<button data-ci="${i}" aria-label="${c.n}"><img data-c="${i}" alt="" loading="lazy"></button>`).join("")}</div>`;
+}
+async function fillGrid(){
+  document.querySelectorAll("#cards img[data-c]").forEach(async im=>{const c=CARDS[+im.dataset.c];im.src=await cardURL(c,CSAVED)});
+  document.querySelectorAll("#cards [data-ci]").forEach(b=>b.onclick=()=>zoomCard(+b.dataset.ci));
+}
+function drawCards(m){
+  const box=$("#cards");if(!box)return;
+  if(m.cards&&m.cards.list){
+    CARDS=m.cards.list;CSAVED=true;
+    box.innerHTML=`<p id="cst">${CARDS.length} cartas guardadas en el dispositivo.</p>${cardsGrid(CARDS)}
+      <div class="crow"><button class="btn2" id="cupd">Actualizar (internet)</button><button class="btn2" id="cdel">Borrar del dispositivo</button></div>`;
+    fillGrid();
+    $("#cupd").onclick=()=>loadCards(m);
+    $("#cdel").onclick=async()=>{await Promise.all(CARDS.map(c=>tx("img","readwrite",t=>t.objectStore("img").delete("c:"+c.id)).catch(()=>{})));
+      delete m.cards;await putMon(m);drawCards(m)};
+  }else{
+    box.innerHTML=`<button class="btn" id="cget" style="width:100%">🃏 Ver sus cartas (necesita internet)</button>`;
+    $("#cget").onclick=()=>loadCards(m);
+  }
+}
+async function loadCards(m){
+  const box=$("#cards");
+  box.innerHTML=`<p id="cst">Buscando cartas de ${m.es}…</p>`;
+  const r=await tcgList(m);
+  if($("#cards")!==box)return; // se cerró la ficha
+  if(!r.list.length){
+    box.innerHTML=`<p id="cst">${r.ok?`No se encontraron cartas de ${m.es}.`:"No hay conexión. Las cartas solo se pueden ver o guardar con internet."}</p>`
+      +(m.cards?"":`<div class="crow"><button class="btn2" id="cget">Reintentar</button></div>`);
+    if($("#cget"))$("#cget").onclick=()=>loadCards(m);
+    return;
+  }
+  CARDS=r.list;CSAVED=false;
+  const mb=Math.max(1,Math.round(CARDS.length*0.07));
+  box.innerHTML=`<p id="cst">${CARDS.length} cartas${r.lang==="en"?" (en inglés: no hay versión en español)":""}. Toca una para verla en grande.</p>
+    <div class="crow"><button class="btn" id="csave">💾 Guardar para verlas sin conexión (~${mb} MB)</button></div>${cardsGrid(CARDS)}`;
+  fillGrid();
+  $("#csave").onclick=()=>saveCards(m,r.lang);
+}
+async function saveCards(m,lang){
+  const list=CARDS.slice(),q=list.map((c,i)=>i);let n=0,fail=0;
+  const st=$("#cst"),btn=$("#csave");btn.disabled=true;
+  const upd=()=>{btn.textContent=`Guardando… ${n}/${list.length}`};upd();
+  await Promise.all(Array.from({length:4},async()=>{while(q.length){const c=list[q.shift()];
+    try{const r=await fetch(c.img+"/high.webp");if(!r.ok)throw 0;await putImg("c:"+c.id,await toJpeg(await r.blob(),600));delete CIMG[c.id]}catch(e){fail++}
+    n++;upd()}}));
+  if(fail===list.length){btn.disabled=false;btn.textContent="💾 Reintentar guardar";st.textContent="No se pudieron guardar las imágenes. Comprueba la conexión.";return}
+  m.cards={lang,at:Date.now(),list};await putMon(m);
+  if($("#cst")===st){drawCards(m);if(fail)$("#cst").textContent+=` (${fail} sin imagen)`}
+}
+async function zoomCard(i){
+  CZI=(i+CARDS.length)%CARDS.length;const c=CARDS[CZI],z=$("#cz"),im=z.querySelector("img");
+  im.removeAttribute("src");
+  im.src=CSAVED?await cardURL(c,true):c.img+"/high.webp";
+  im.onerror=()=>{if(!im.src.endsWith("/low.webp"))im.src=c.img+"/low.webp"};
+  z.querySelector("p").textContent=`${c.n} · ${CZI+1}/${CARDS.length}`;
+  z.classList.add("on");
+}
+$("#czx").onclick=()=>$("#cz").classList.remove("on");
+$("#cz").onclick=e=>{if(e.target.id==="cz")$("#cz").classList.remove("on")};
+$("#czp").onclick=()=>zoomCard(CZI-1);$("#czn").onclick=()=>zoomCard(CZI+1);
+{let sx=null;const z=$("#cz");z.addEventListener("pointerdown",e=>{sx=e.clientX});
+ z.addEventListener("pointerup",e=>{if(sx===null)return;const dx=e.clientX-sx;sx=null;if(Math.abs(dx)>50&&e.target.tagName==="IMG")zoomCard(CZI+(dx<0?1:-1))});}
+document.addEventListener("keydown",e=>{if(!$("#cz").classList.contains("on"))return;
+  if(e.key==="Escape")$("#cz").classList.remove("on");else if(e.key==="ArrowLeft")zoomCard(CZI-1);else if(e.key==="ArrowRight")zoomCard(CZI+1)});
 function formsHTML(m){
   const others=(m.forms||[]).filter(f=>f.k!=="mega");
   if(!others.length)return "";

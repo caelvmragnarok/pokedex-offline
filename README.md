@@ -6,7 +6,7 @@ Enciclopedia Pokémon (1025 especies) que funciona sin conexión. PWA de una sol
 2. En iPhone: Compartir → **Añadir a pantalla de inicio**.
 3. Después funciona sin conexión.
 
-Datos: [PokeAPI](https://pokeapi.co). Pokémon y sus nombres son marca de Nintendo / Game Freak; uso personal.
+Datos: [PokeAPI](https://pokeapi.co); cartas del juego de cartas: [TCGdex](https://tcgdex.dev). Pokémon y sus nombres son marca de Nintendo / Game Freak; uso personal.
 
 ## Versiones
 
